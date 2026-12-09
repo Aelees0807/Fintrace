@@ -11,9 +11,12 @@ import {
   Shield,
   Sparkles,
   CheckCheck,
+  LogOut,
 } from 'lucide-react';
 import { useFinance } from '../../hooks/useFinance';
-import { Button, Dropdown, SearchBar, Tooltip } from '../common';
+import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../hooks/useToast';
+import { Button, Dropdown, SearchBar, Tooltip, UserAvatar } from '../common';
 
 export function Topbar({ onOpenSidebar }) {
   const navigate = useNavigate();
@@ -25,6 +28,18 @@ export function Topbar({ onOpenSidebar }) {
     markAllNotificationsRead,
     openAddTransactionModal,
   } = useFinance();
+  const { logout } = useAuth();
+  const { addToast } = useToast();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      addToast({ type: 'info', title: 'Signed out', message: 'Your session has been cleared.' });
+      navigate('/login', { replace: true });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Logout failed', message: err.message });
+    }
+  };
 
   const [globalQuery, setGlobalQuery] = useState('');
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -177,9 +192,7 @@ export function Topbar({ onOpenSidebar }) {
               style={{ padding: '4px 8px', height: 38, borderRadius: 'var(--radius-full)' }}
               aria-label="User profile menu"
             >
-              <span className="user-avatar" style={{ width: 30, height: 30, fontSize: 12 }}>
-                {user.initials}
-              </span>
+              <UserAvatar name={user.name} initials={user.initials} avatarUrl={user.avatarUrl} size={30} />
             </button>
           }
         >
@@ -215,9 +228,19 @@ export function Topbar({ onOpenSidebar }) {
             type="button"
             className="ft-dropdown-item"
             data-close-dropdown="true"
-            onClick={() => navigate('/welcome')}
+            onClick={() => navigate('/')}
           >
-            <Sparkles size={15} /> Product Landing Preview
+            <Sparkles size={15} /> Product Home
+          </button>
+          <div style={{ height: 1, backgroundColor: 'var(--border-default)', margin: '4px 0' }} />
+          <button
+            type="button"
+            className="ft-dropdown-item"
+            data-close-dropdown="true"
+            onClick={handleLogout}
+            style={{ color: 'var(--color-error)' }}
+          >
+            <LogOut size={15} /> Sign Out
           </button>
         </Dropdown>
       </div>

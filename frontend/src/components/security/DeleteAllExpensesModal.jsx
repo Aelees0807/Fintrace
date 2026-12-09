@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, ShieldAlert, CheckCircle2 } from 'lucide-react';
-import { Badge, Button, Input, Modal } from '../common';
+import { Badge, Button, Input, Modal, OtpInput } from '../common';
 
 /**
  * PHASE 1 VISUAL CONFIRMATION EXPERIENCE ONLY.
@@ -121,11 +121,12 @@ export function DeleteAllExpensesModal({ open, onClose, userEmail, expenseCount 
             </div>
           </div>
 
-          <Input
+          <OtpInput
             label="6-Digit Email OTP (Preview Disabled)"
-            placeholder="000000"
+            length={6}
+            value=""
             disabled
-            helperText="No OTP was sent and no mock expense data was deleted in Phase 1."
+            helperText="No OTP was sent and no mock expense data was deleted in Phase 1/3."
           />
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-xs)', color: 'var(--color-success)' }}>

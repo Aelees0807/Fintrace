@@ -2,70 +2,75 @@
 
 **Follow Every Financial Move.**
 
-Fintrace is a personal finance and expense management web application designed to track income, expenses, savings, payment methods, transaction channels, analytics, and reports.
+Fintrace is a personal finance and expense management web application built with React, Vite, Python Flask, and Supabase (PostgreSQL + Authentication + Row Level Security).
 
 ---
 
 ## Project Status
 
-- **Phase 0 (Completed):** Product discovery, system architecture, database schema, ER diagram, API spec, security plan, UI/UX guidelines, testing strategy, roadmap, and deployment docs in [`docs/`](docs/).
-- **Phase 1 (Completed):** Frontend UI/UX design system, responsive application shell, centralized mock data architecture, Dashboard, Transactions, Categories, Analytics, Reports (with client CSV export), and Settings.
-- **Phase 2 (Completed — Migrations & Tests Ready):** PostgreSQL schema migrations, constraints, indexes, triggers, Row Level Security (RLS) policies, SQL verification test suite, and database documentation in [`supabase/`](supabase/) and [`docs/`](docs/).
-
-> **Note:** Phase 1's frontend continues to run on demonstration mock data until Phase 3/4 connects Supabase Auth and the Flask REST API.
+- **Phase 0 (Completed):** Architecture, database schema, security, UI/UX, testing, roadmap, and deployment plans in [`docs/`](docs/).
+- **Phase 1 (Completed):** Light-theme UI/UX design system, responsive shell, Dashboard, Transactions, Categories, Analytics, Reports (CSV export), and Settings.
+- **Phase 2 (Completed):** Ordered Supabase PostgreSQL migrations, constraints, indexes, triggers, RLS policies, and SQL verification test suite in [`supabase/`](supabase/).
+- **Phase 3 (Completed):** Supabase Auth (Register, Email Verification, Login, Forgot/Reset Password, Logout), `AuthContext`, `ProtectedRoute`, modular Flask backend (`GET /api/health`, `GET/PATCH /api/users/me`), `ES256` JWKS JWT middleware, and automated test suites.
 
 ---
 
-## Running the Frontend Locally
+## Running Locally
 
-### Prerequisites
-- **Node.js** `>= 18.0` (verified with Node v26.5.0 / npm 11.17.0)
-- **npm** `>= 9.0`
+### 1. Backend (Flask API — Port 5000)
 
-```bash
-cd frontend
+```powershell
+# Configure backend/.env from backend/.env.example
+python -m pip install -r backend\requirements.txt
+Set-Location backend
+python run.py
+```
+
+### 2. Frontend (React + Vite — Port 5173)
+
+```powershell
+# Configure frontend/.env from frontend/.env.example
+Set-Location frontend
 npm install
 npm run dev
 ```
 
 Open **http://localhost:5173** in your browser.
 
-### Production Build Check
-
-```bash
-cd frontend
-npm run build
-npm run preview
-```
-
 ---
 
-## Database Setup & Migrations (Supabase)
+## Running Automated Tests
 
-1. Copy environment templates when configuring local or remote services (never commit `.env` files):
-   - [`frontend/.env.example`](frontend/.env.example)
-   - [`backend/.env.example`](backend/.env.example)
-2. Review ordered SQL migrations inside [`supabase/migrations/`](supabase/migrations/):
-   - `20261209150001_initial_schema_tables.sql`
-   - `20261209150002_indexes.sql`
-   - `20261209150003_functions_and_triggers.sql`
-   - `20261209150004_enable_rls_and_policies.sql`
-   - `20261209150005_seed_default_categories.sql`
-3. Follow [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md) to apply migrations via Supabase CLI (`npx supabase db reset` / `npx supabase db push`) or `psql`, and [`docs/DATABASE_TESTING.md`](docs/DATABASE_TESTING.md) to run [`supabase/tests/20261209_database_verification_tests.sql`](supabase/tests/20261209_database_verification_tests.sql).
+```powershell
+# Backend unit & JWT middleware tests
+Set-Location backend
+python -m pytest -v
+
+# Frontend auth UI & protected route tests
+Set-Location frontend
+npm test
+npm run build
+```
 
 ---
 
 ## Documentation Index (`docs/`)
 
-- [Project Overview](docs/PROJECT_OVERVIEW.md)
-- [Product Requirements](docs/PRODUCT_REQUIREMENTS.md)
-- [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
+- [Authentication Architecture](docs/AUTHENTICATION_ARCHITECTURE.md)
+- [Supabase Auth Setup](docs/SUPABASE_AUTH_SETUP.md)
+- [Flask Backend Guide](docs/FLASK_BACKEND_GUIDE.md)
+- [API Authentication](docs/API_AUTHENTICATION.md)
+- [Environment Setup](docs/ENVIRONMENT_SETUP.md)
+- [Authentication Testing](docs/AUTHENTICATION_TESTING.md)
 - [Database Design](docs/DATABASE_DESIGN.md)
 - [Database ER Diagram](docs/DATABASE_ER_DIAGRAM.md)
-- [Security Plan](docs/SECURITY_PLAN.md)
 - [Supabase Setup Guide](docs/SUPABASE_SETUP.md)
 - [Database Testing Guide](docs/DATABASE_TESTING.md)
 - [Database Integration Guide](docs/DATABASE_INTEGRATION_GUIDE.md)
+- [Security Plan](docs/SECURITY_PLAN.md)
+- [Project Overview](docs/PROJECT_OVERVIEW.md)
+- [Product Requirements](docs/PRODUCT_REQUIREMENTS.md)
+- [System Architecture](docs/SYSTEM_ARCHITECTURE.md)
 - [API Specification](docs/API_SPECIFICATION.md)
 - [UI/UX Guidelines](docs/UI_UX_GUIDELINES.md)
 - [Project Structure](docs/PROJECT_STRUCTURE.md)

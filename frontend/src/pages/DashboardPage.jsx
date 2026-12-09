@@ -59,7 +59,7 @@ export function DashboardPage() {
             <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, letterSpacing: '-0.02em' }}>
               Welcome back, {user.name.split(' ')[0]}
             </h1>
-            <Badge variant="primary">Phase 1 Demo Workspace</Badge>
+            <Badge variant="neutral">Ledger Preview</Badge>
           </div>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginTop: 4 }}>
             {todayDisplay} — Showing financial snapshot for{' '}

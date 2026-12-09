@@ -9,8 +9,12 @@ import {
   Settings,
   TrendingUp,
   X,
+  LogOut,
 } from 'lucide-react';
 import { useFinance } from '../../hooks/useFinance';
+import { useAuth } from '../../hooks/useAuth';
+import { useToast } from '../../hooks/useToast';
+import { UserAvatar } from '../common';
 
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -23,6 +27,18 @@ const NAV_ITEMS = [
 
 export function Sidebar({ isOpen, onClose }) {
   const { user } = useFinance();
+  const { logout } = useAuth();
+  const { addToast } = useToast();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      onClose?.();
+      addToast({ type: 'info', title: 'Signed out', message: 'You have been logged out securely.' });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Logout failed', message: err.message });
+    }
+  };
 
   return (
     <>
@@ -68,36 +84,45 @@ export function Sidebar({ isOpen, onClose }) {
         </nav>
 
         <div className="sidebar-footer">
-          <NavLink to="/settings" onClick={onClose} className="sidebar-user-card">
-            <span className="user-avatar" aria-hidden="true">
-              {user.initials}
-            </span>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div
-                style={{
-                  fontSize: 'var(--text-sm)',
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {user.name}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <NavLink to="/settings" onClick={onClose} className="sidebar-user-card" style={{ flex: 1, minWidth: 0 }}>
+              <UserAvatar name={user.name} initials={user.initials} avatarUrl={user.avatarUrl} size={34} />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    fontSize: 'var(--text-sm)',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {user.name}
+                </div>
+                <div
+                  style={{
+                    fontSize: 'var(--text-xs)',
+                    color: 'var(--text-muted)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {user.email || user.roleLabel}
+                </div>
               </div>
-              <div
-                style={{
-                  fontSize: 'var(--text-xs)',
-                  color: 'var(--text-muted)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {user.roleLabel}
-              </div>
-            </div>
-          </NavLink>
+            </NavLink>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="ft-btn ft-btn-ghost ft-btn-icon"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>
       </aside>
     </>

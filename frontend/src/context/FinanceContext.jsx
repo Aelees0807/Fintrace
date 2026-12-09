@@ -5,27 +5,90 @@ import {
   INITIAL_MOCK_EMAIL_REPORTS,
   INITIAL_MOCK_NOTIFICATIONS,
   INITIAL_MOCK_PREFERENCES,
-  INITIAL_MOCK_USER,
 } from '../data/user';
+import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext(null);
 
+function computeInitials(name, email) {
+  const source = (name || '').trim() || (email || '').split('@')[0] || 'U';
+  return (
+    source
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0].toUpperCase())
+      .join('') || 'U'
+  );
+}
+
 export function FinanceProvider({ children }) {
-  // Phase 1 mock state — cleanly structured for Phase 3/4 API replacement
+  const { user: authUser, profile, isAuthenticated, updateProfile: updateAuthProfile } = useAuth();
+
+  // Phase 1 mock ledger remains for Dashboard/Transactions/Categories until Phase 4
   const [transactions, setTransactions] = useState(INITIAL_MOCK_TRANSACTIONS);
   const [categories, setCategories] = useState(INITIAL_MOCK_CATEGORIES);
-  const [user, setUser] = useState(INITIAL_MOCK_USER);
-  const [preferences, setPreferences] = useState(INITIAL_MOCK_PREFERENCES);
+  const [preferences, setPreferences] = useState(() => {
+    const savedTheme = typeof window !== 'undefined' ? window.localStorage.getItem('fintrace_theme') : null;
+    return {
+      ...INITIAL_MOCK_PREFERENCES,
+      theme: savedTheme === 'dark' ? 'dark' : 'light',
+    };
+  });
   const [emailReportSettings, setEmailReportSettings] = useState(INITIAL_MOCK_EMAIL_REPORTS);
   const [notifications, setNotifications] = useState(INITIAL_MOCK_NOTIFICATIONS);
 
-  // Global Add/Edit Transaction modal state so any screen (+ Add Transaction) can open it
   const [txnModalState, setTxnModalState] = useState({ open: false, transaction: null });
+
+  // Sync currency & date_format from verified backend profile when loaded
+  useEffect(() => {
+    if (profile) {
+      setPreferences((prev) => ({
+        ...prev,
+        currency: profile.currency || prev.currency,
+        dateFormat: profile.date_format || prev.dateFormat,
+      }));
+      if (profile.email) {
+        setEmailReportSettings((prev) => ({ ...prev, email: profile.email }));
+      }
+    }
+  }, [profile]);
+
+  // Reset user-scoped state cleanly on logout
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setTransactions(INITIAL_MOCK_TRANSACTIONS);
+      setCategories(INITIAL_MOCK_CATEGORIES);
+    }
+  }, [isAuthenticated]);
 
   // Apply light/dark theme attribute on document root (light is default)
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', preferences.theme || 'light');
+    const theme = preferences.theme || 'light';
+    document.documentElement.setAttribute('data-theme', theme);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fintrace_theme', theme);
+    }
   }, [preferences.theme]);
+
+  // Real authenticated user identity (never uses static mock user when logged in)
+  const user = useMemo(() => {
+    const displayName =
+      profile?.full_name ||
+      authUser?.user_metadata?.full_name ||
+      authUser?.email?.split('@')[0] ||
+      'Account User';
+    const email = profile?.email || authUser?.email || '';
+    return {
+      id: profile?.id || authUser?.id || '',
+      name: displayName,
+      email,
+      avatarUrl: profile?.avatar_url || null,
+      timezone: profile?.timezone || 'Asia/Kolkata',
+      initials: computeInitials(displayName, email),
+      roleLabel: isAuthenticated ? 'Verified Account' : 'Guest',
+    };
+  }, [profile, authUser, isAuthenticated]);
 
   const openAddTransactionModal = useCallback(() => {
     setTxnModalState({ open: true, transaction: null });
@@ -109,22 +172,36 @@ export function FinanceProvider({ children }) {
     [categories, transactions]
   );
 
-  const updateUserProfile = useCallback((updates) => {
-    setUser((prev) => {
-      const nextName = updates.name ?? prev.name;
-      const initials = nextName
-        .split(' ')
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((p) => p[0].toUpperCase())
-        .join('') || 'U';
-      return { ...prev, ...updates, initials };
-    });
-  }, []);
+  const updateUserProfile = useCallback(
+    async (updates) => {
+      const apiPayload = {};
+      if (updates.name !== undefined) apiPayload.full_name = updates.name;
+      if (updates.avatarUrl !== undefined) apiPayload.avatar_url = updates.avatarUrl || null;
+      if (updates.timezone !== undefined) apiPayload.timezone = updates.timezone;
 
-  const updatePreferences = useCallback((updates) => {
-    setPreferences((prev) => ({ ...prev, ...updates }));
-  }, []);
+      if (isAuthenticated && Object.keys(apiPayload).length > 0) {
+        return updateAuthProfile(apiPayload);
+      }
+      return null;
+    },
+    [isAuthenticated, updateAuthProfile]
+  );
+
+  const updatePreferences = useCallback(
+    async (updates) => {
+      setPreferences((prev) => ({ ...prev, ...updates }));
+
+      const apiPayload = {};
+      if (updates.currency !== undefined) apiPayload.currency = updates.currency;
+      if (updates.dateFormat !== undefined) apiPayload.date_format = updates.dateFormat;
+
+      if (isAuthenticated && Object.keys(apiPayload).length > 0) {
+        return updateAuthProfile(apiPayload);
+      }
+      return null;
+    },
+    [isAuthenticated, updateAuthProfile]
+  );
 
   const toggleTheme = useCallback(() => {
     setPreferences((prev) => ({

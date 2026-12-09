@@ -13,3 +13,5 @@ export { PageHeader } from './PageHeader';
 export { StatCard } from './StatCard';
 export { SearchBar } from './SearchBar';
 export { Pagination } from './Pagination';
+export { UserAvatar } from './UserAvatar';
+export { OtpInput } from './OtpInput';

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { User, Sliders, Mail, Shield, Trash2, KeyRound, Lock } from 'lucide-react';
 import { useFinance } from '../hooks/useFinance';
+import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import {
   CURRENCY_OPTIONS,
@@ -9,7 +10,7 @@ import {
   REPORT_FORMATS,
   REPORT_FREQUENCIES,
 } from '../utils/constants';
-import { Badge, Button, Card, Input, PageHeader, Select } from '../components/common';
+import { Badge, Button, Card, Input, PageHeader, Select, UserAvatar } from '../components/common';
 import { DeleteAllExpensesModal } from '../components/security/DeleteAllExpensesModal';
 
 const TABS = [
@@ -30,6 +31,7 @@ export function SettingsPage() {
     updatePreferences,
     updateEmailReportSettings,
   } = useFinance();
+  const { requestPasswordReset } = useAuth();
   const { addToast } = useToast();
 
   const initialTab = searchParams.get('tab');
@@ -50,10 +52,24 @@ export function SettingsPage() {
   };
 
   // Local controlled form states
-  const [profileForm, setProfileForm] = useState({ name: user.name, email: user.email });
+  const [profileForm, setProfileForm] = useState({
+    name: user.name,
+    email: user.email,
+    avatarUrl: user.avatarUrl || '',
+  });
   const [prefForm, setPrefForm] = useState(preferences);
   const [reportForm, setReportForm] = useState(emailReportSettings);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+
+  useEffect(() => {
+    setProfileForm({
+      name: user.name,
+      email: user.email,
+      avatarUrl: user.avatarUrl || '',
+    });
+  }, [user]);
 
   useEffect(() => {
     setPrefForm(preferences);
@@ -61,20 +77,37 @@ export function SettingsPage() {
 
   const expenseCount = transactions.filter((t) => t.type === 'expense').length;
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
     if (!profileForm.name.trim()) {
       addToast({ type: 'error', title: 'Name required', message: 'Display name cannot be empty.' });
       return;
     }
-    updateUserProfile({ name: profileForm.name.trim(), email: profileForm.email.trim() });
-    addToast({ type: 'success', title: 'Profile updated', message: 'Your demo profile changes were saved.' });
+    setSavingProfile(true);
+    try {
+      await updateUserProfile({
+        name: profileForm.name.trim(),
+        avatarUrl: profileForm.avatarUrl.trim() || null,
+      });
+      addToast({ type: 'success', title: 'Profile updated', message: 'Your profile changes were saved to Supabase.' });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Update failed', message: err.message || 'Could not update profile.' });
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
-  const handleSavePreferences = (e) => {
+  const handleSavePreferences = async (e) => {
     e.preventDefault();
-    updatePreferences(prefForm);
-    addToast({ type: 'success', title: 'Preferences updated', message: 'Formatting and theme preferences applied.' });
+    setSavingPrefs(true);
+    try {
+      await updatePreferences(prefForm);
+      addToast({ type: 'success', title: 'Preferences updated', message: 'Formatting and theme preferences saved.' });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Update failed', message: err.message || 'Could not save preferences.' });
+    } finally {
+      setSavingPrefs(false);
+    }
   };
 
   const handleSaveEmailReports = (e) => {
@@ -114,16 +147,11 @@ export function SettingsPage() {
         <Card title="Profile Information" subtitle="Account details shown across the Fintrace workspace">
           <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxWidth: 560 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-              <span
-                className="user-avatar"
-                style={{ width: 56, height: 56, fontSize: 'var(--text-lg)' }}
-              >
-                {user.initials}
-              </span>
+              <UserAvatar name={user.name} initials={user.initials} avatarUrl={profileForm.avatarUrl || null} size={56} />
               <div>
                 <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>{user.name}</div>
                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>
-                  Avatar initials update automatically from your display name
+                  Avatar image URL optional — falls back to your initials automatically
                 </div>
               </div>
             </div>
@@ -136,17 +164,24 @@ export function SettingsPage() {
             />
 
             <Input
-              label="Email Address"
+              label="Avatar Image URL (Optional)"
+              type="url"
+              placeholder="https://example.com/avatar.png"
+              value={profileForm.avatarUrl}
+              onChange={(e) => setProfileForm((p) => ({ ...p, avatarUrl: e.target.value }))}
+            />
+
+            <Input
+              label="Verified Email Address"
               type="email"
-              required
               value={profileForm.email}
-              onChange={(e) => setProfileForm((p) => ({ ...p, email: e.target.value }))}
-              helperText="In Phase 3, email changes will be verified through Supabase Auth."
+              disabled
+              helperText="Authenticated identity managed by Supabase Auth."
             />
 
             <div>
-              <Button type="submit" variant="primary">
-                Save Profile
+              <Button type="submit" variant="primary" disabled={savingProfile}>
+                {savingProfile ? 'Saving...' : 'Save Profile'}
               </Button>
             </div>
           </form>
@@ -193,8 +228,8 @@ export function SettingsPage() {
             </div>
 
             <div>
-              <Button type="submit" variant="primary">
-                Apply Preferences
+              <Button type="submit" variant="primary" disabled={savingPrefs}>
+                {savingPrefs ? 'Applying...' : 'Apply Preferences'}
               </Button>
             </div>
           </form>
@@ -284,7 +319,7 @@ export function SettingsPage() {
           <Card
             title="Password & Account Security"
             subtitle="Authentication & session protection controls"
-            action={<Badge variant="neutral">Phase 3 Integration</Badge>}
+            action={<Badge variant="success">Supabase Auth Active</Badge>}
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
               <div
@@ -314,22 +349,31 @@ export function SettingsPage() {
                   <div>
                     <div style={{ fontWeight: 600 }}>Account Password</div>
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                      Managed by Supabase Authentication in Phase 3
+                      Send a password recovery link to {user.email}
                     </div>
                   </div>
                 </div>
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() =>
-                    addToast({
-                      type: 'info',
-                      title: 'Password management in Phase 3',
-                      message: 'Supabase Auth password reset & session controls connect in Phase 3.',
-                    })
-                  }
+                  onClick={async () => {
+                    try {
+                      await requestPasswordReset(user.email);
+                      addToast({
+                        type: 'success',
+                        title: 'Password reset link sent',
+                        message: `Check ${user.email} to update your password.`,
+                      });
+                    } catch (err) {
+                      addToast({
+                        type: 'error',
+                        title: 'Reset failed',
+                        message: err.message || 'Unable to send reset email.',
+                      });
+                    }
+                  }}
                 >
-                  <Lock size={14} /> Reset Password
+                  <Lock size={14} /> Send Reset Link
                 </Button>
               </div>
             </div>

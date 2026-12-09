@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify your Fintrace account</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F1EA;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F1EA;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <!-- Outer Neo-Brutalism Card -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;background-color:#FFFFFF;border:3px solid #0F172A;box-shadow:8px 8px 0px #0F172A;">
+          <!-- Top Brand Strip -->
+          <tr>
+            <td style="background-color:#14B8A6;border-bottom:3px solid #0F172A;padding:18px 24px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="font-size:20px;font-weight:900;letter-spacing:-0.5px;color:#0F172A;text-transform:uppercase;">
+                    FINTRACE
+                  </td>
+                  <td align="right" style="font-size:11px;font-weight:800;color:#0F172A;text-transform:uppercase;letter-spacing:1px;">
+                    <span style="display:inline-block;background-color:#FEF08A;border:2px solid #0F172A;padding:4px 8px;">
+                      6-DIGIT OTP
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:28px 24px;">
+              <h1 style="margin:0 0 12px 0;font-size:24px;font-weight:900;line-height:1.2;color:#0F172A;text-transform:uppercase;">
+                Confirm Your Identity
+              </h1>
+              <p style="margin:0 0 22px 0;font-size:15px;line-height:1.55;color:#1E293B;font-weight:500;">
+                Welcome to <strong>Fintrace</strong> — <em>Follow Every Financial Move</em>. Enter this 6-digit verification code on the verification screen, or click the button below.
+              </p>
+
+              <!-- Neo-Brutalism Framed 6-Digit OTP Container -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;background-color:#FEF08A;border:3px solid #0F172A;box-shadow:5px 5px 0px #0F172A;">
+                <tr>
+                  <td align="center" style="padding:20px 16px;">
+                    <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.6px;color:#0F172A;margin-bottom:12px;">
+                      6-Digit Verification Code
+                    </div>
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td align="center" style="background-color:#FFFFFF;border:3px solid #0F172A;box-shadow:4px 4px 0px #0F172A;padding:12px 18px 12px 28px;font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:900;letter-spacing:10px;color:#0F172A;">
+                          {{ .Token }}
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Primary CTA Button -->
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
+                <tr>
+                  <td style="background-color:#0F766E;border:3px solid #0F172A;box-shadow:5px 5px 0px #0F172A;">
+                    <a href="{{ .ConfirmationURL }}" target="_blank" style="display:inline-block;padding:14px 26px;font-size:14px;font-weight:900;text-transform:uppercase;letter-spacing:0.8px;color:#FFFFFF;text-decoration:none;">
+                      Verify Email Address &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Security Note Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F8FAFC;border:2px solid #0F172A;">
+                <tr>
+                  <td style="padding:12px 14px;font-size:12px;line-height:1.5;color:#334155;">
+                    <strong>Security Notice:</strong> This 6-digit code and link are single-use and expire automatically. If you did not create a Fintrace account, you can safely ignore this email.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#0F172A;padding:14px 24px;font-size:11px;font-weight:700;color:#E2E8F0;letter-spacing:0.4px;">
+              FINTRACE SECURITY &bull; SENT FROM FINTRACE.SYSTEM@GMAIL.COM
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
