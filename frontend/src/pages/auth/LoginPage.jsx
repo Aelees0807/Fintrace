@@ -9,7 +9,7 @@ import { Button, Input } from '../../components/common';
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const { addToast } = useToast();
 
   const [email, setEmail] = useState('');
@@ -35,9 +35,10 @@ export function LoginPage() {
     try {
       const data = await login({ email, password });
       const loggedInUser = data?.user;
-      if (loggedInUser && !(loggedInUser.email_confirmed_at || loggedInUser.confirmed_at)) {
+      if (loggedInUser && !loggedInUser.email_confirmed_at) {
+        await logout();
         setUnverifiedEmail(true);
-        setFormError('Please verify your email address before accessing Fintrace.');
+        setFormError('Please verify your email address with the 6-digit OTP before accessing Fintrace.');
         return;
       }
 

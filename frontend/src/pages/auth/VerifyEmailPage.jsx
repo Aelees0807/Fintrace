@@ -144,8 +144,8 @@ export function VerifyEmailPage() {
             >
               <MailCheck size={20} style={{ color: 'var(--color-primary)', flexShrink: 0, marginTop: 2 }} />
               <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', lineHeight: 1.55 }}>
-                We sent a confirmation link and 6-digit OTP to <strong>{email || 'your email address'}</strong>.
-                Click the button in your email or enter the 6-digit code below.
+                We sent a 6-digit verification OTP to <strong>{email || 'your email address'}</strong>.
+                Enter the 6-digit code below to activate your account.
               </div>
             </div>
 

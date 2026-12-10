@@ -12,7 +12,7 @@ export function AuthProvider({ children }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState(null);
 
-  const isEmailVerified = Boolean(user?.email_confirmed_at || user?.confirmed_at);
+  const isEmailVerified = Boolean(user?.email_confirmed_at);
   const isAuthenticated = Boolean(session?.access_token && user);
 
   const loadUserProfile = useCallback(async (activeSession) => {
@@ -54,7 +54,7 @@ export function AuthProvider({ children }) {
         if (!error && data?.session) {
           setSession(data.session);
           setUser(data.session.user ?? null);
-          if (data.session.user?.email_confirmed_at || data.session.user?.confirmed_at) {
+          if (data.session.user?.email_confirmed_at) {
             await loadUserProfile(data.session);
           }
         }
@@ -79,7 +79,7 @@ export function AuthProvider({ children }) {
 
         if (
           (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') &&
-          (nextSession.user?.email_confirmed_at || nextSession.user?.confirmed_at)
+          nextSession.user?.email_confirmed_at
         ) {
           await loadUserProfile(nextSession);
         }
