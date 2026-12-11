@@ -15,9 +15,10 @@ export function CategoryFormModal({ open, onClose, editingCategory }) {
 
   const [name, setName] = useState('');
   const [type, setType] = useState('expense');
-  const [icon, setIcon] = useState('utensils');
+  const [icon, setIcon] = useState('coffee');
   const [color, setColor] = useState(CATEGORY_COLOR_PALETTE[0]);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -33,9 +34,10 @@ export function CategoryFormModal({ open, onClose, editingCategory }) {
       setColor(CATEGORY_COLOR_PALETTE[0]);
     }
     setError('');
+    setSubmitting(false);
   }, [open, editingCategory]);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
@@ -55,22 +57,29 @@ export function CategoryFormModal({ open, onClose, editingCategory }) {
       return;
     }
 
-    if (editingCategory) {
-      updateCategory(editingCategory.id, { name: trimmed, type, icon, color });
-      addToast({
-        type: 'success',
-        title: 'Category updated',
-        message: `"${trimmed}" has been updated.`,
-      });
-    } else {
-      addCategory({ name: trimmed, type, icon, color });
-      addToast({
-        type: 'success',
-        title: 'Category created',
-        message: `"${trimmed}" added to custom categories.`,
-      });
+    setSubmitting(true);
+    try {
+      if (editingCategory) {
+        await updateCategory(editingCategory.id, { name: trimmed, type, icon, color });
+        addToast({
+          type: 'success',
+          title: 'Category updated',
+          message: `"${trimmed}" has been updated.`,
+        });
+      } else {
+        await addCategory({ name: trimmed, type, icon, color });
+        addToast({
+          type: 'success',
+          title: 'Category created',
+          message: `"${trimmed}" added to your categories.`,
+        });
+      }
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Unable to save category.');
+    } finally {
+      setSubmitting(false);
     }
-    onClose();
   };
 
   return (
@@ -82,16 +91,21 @@ export function CategoryFormModal({ open, onClose, editingCategory }) {
       size="sm"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" form="category-form" variant="primary">
-            {editingCategory ? 'Save Changes' : 'Create Category'}
+          <Button type="submit" form="category-form" variant="primary" disabled={submitting}>
+            {submitting ? 'Saving...' : editingCategory ? 'Save Changes' : 'Create Category'}
           </Button>
         </>
       }
     >
-      <form id="category-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }} noValidate>
+      <form
+        id="category-form"
+        onSubmit={handleSubmit}
+        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        noValidate
+      >
         <Input
           label="Category Name"
           required

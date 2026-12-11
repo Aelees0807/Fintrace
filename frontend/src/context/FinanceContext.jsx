@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { INITIAL_MOCK_CATEGORIES } from '../data/categories';
-import { INITIAL_MOCK_TRANSACTIONS } from '../data/transactions';
 import {
   INITIAL_MOCK_EMAIL_REPORTS,
   INITIAL_MOCK_NOTIFICATIONS,
   INITIAL_MOCK_PREFERENCES,
 } from '../data/user';
+import { categoryService } from '../services/categoryService';
+import { transactionService } from '../services/transactionService';
 import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext(null);
@@ -23,13 +23,29 @@ function computeInitials(name, email) {
 }
 
 export function FinanceProvider({ children }) {
-  const { user: authUser, profile, isAuthenticated, updateProfile: updateAuthProfile } = useAuth();
+  const {
+    user: authUser,
+    profile,
+    isAuthenticated,
+    isEmailVerified,
+    updateProfile: updateAuthProfile,
+  } = useAuth();
 
-  // Phase 1 mock ledger remains for Dashboard/Transactions/Categories until Phase 4
-  const [transactions, setTransactions] = useState(INITIAL_MOCK_TRANSACTIONS);
-  const [categories, setCategories] = useState(INITIAL_MOCK_CATEGORIES);
+  const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesError, setCategoriesError] = useState(null);
+
+  const [recentTransactions, setRecentTransactions] = useState([]);
+  const [recentTotalCount, setRecentTotalCount] = useState(0);
+  const [recentLoading, setRecentLoading] = useState(false);
+  const [recentError, setRecentError] = useState(null);
+
+  // Incremented after every transaction/category mutation so pages refetch consistently
+  const [dataVersion, setDataVersion] = useState(0);
+
   const [preferences, setPreferences] = useState(() => {
-    const savedTheme = typeof window !== 'undefined' ? window.localStorage.getItem('fintrace_theme') : null;
+    const savedTheme =
+      typeof window !== 'undefined' ? window.localStorage.getItem('fintrace_theme') : null;
     return {
       ...INITIAL_MOCK_PREFERENCES,
       theme: savedTheme === 'dark' ? 'dark' : 'light',
@@ -37,10 +53,9 @@ export function FinanceProvider({ children }) {
   });
   const [emailReportSettings, setEmailReportSettings] = useState(INITIAL_MOCK_EMAIL_REPORTS);
   const [notifications, setNotifications] = useState(INITIAL_MOCK_NOTIFICATIONS);
-
   const [txnModalState, setTxnModalState] = useState({ open: false, transaction: null });
 
-  // Sync currency & date_format from verified backend profile when loaded
+  // Sync currency & date_format from verified backend profile
   useEffect(() => {
     if (profile) {
       setPreferences((prev) => ({
@@ -54,13 +69,66 @@ export function FinanceProvider({ children }) {
     }
   }, [profile]);
 
-  // Reset user-scoped state cleanly on logout
-  useEffect(() => {
-    if (!isAuthenticated) {
-      setTransactions(INITIAL_MOCK_TRANSACTIONS);
-      setCategories(INITIAL_MOCK_CATEGORIES);
+  const refreshCategories = useCallback(async () => {
+    if (!isAuthenticated || !isEmailVerified) {
+      setCategories([]);
+      setCategoriesError(null);
+      return [];
     }
-  }, [isAuthenticated]);
+    setCategoriesLoading(true);
+    setCategoriesError(null);
+    try {
+      const items = await categoryService.list();
+      setCategories(items);
+      return items;
+    } catch (err) {
+      setCategoriesError(err.message || 'Unable to load categories.');
+      return [];
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, [isAuthenticated, isEmailVerified]);
+
+  const refreshRecentTransactions = useCallback(async () => {
+    if (!isAuthenticated || !isEmailVerified) {
+      setRecentTransactions([]);
+      setRecentTotalCount(0);
+      setRecentError(null);
+      return [];
+    }
+    setRecentLoading(true);
+    setRecentError(null);
+    try {
+      const res = await transactionService.list({
+        page: 1,
+        per_page: 6,
+        sort_by: 'transaction_date',
+        sort_order: 'desc',
+      });
+      setRecentTransactions(res.items);
+      setRecentTotalCount(res.meta?.total ?? res.items.length);
+      return res.items;
+    } catch (err) {
+      setRecentError(err.message || 'Unable to load recent transactions.');
+      return [];
+    } finally {
+      setRecentLoading(false);
+    }
+  }, [isAuthenticated, isEmailVerified]);
+
+  // Fetch real categories & recent transactions on login; clear on logout
+  useEffect(() => {
+    if (isAuthenticated && isEmailVerified) {
+      refreshCategories();
+      refreshRecentTransactions();
+    } else {
+      setCategories([]);
+      setCategoriesError(null);
+      setRecentTransactions([]);
+      setRecentTotalCount(0);
+      setRecentError(null);
+    }
+  }, [isAuthenticated, isEmailVerified, refreshCategories, refreshRecentTransactions]);
 
   // Apply light/dark theme attribute on document root (light is default)
   useEffect(() => {
@@ -71,7 +139,6 @@ export function FinanceProvider({ children }) {
     }
   }, [preferences.theme]);
 
-  // Real authenticated user identity (never uses static mock user when logged in)
   const user = useMemo(() => {
     const displayName =
       profile?.full_name ||
@@ -102,74 +169,64 @@ export function FinanceProvider({ children }) {
     setTxnModalState({ open: false, transaction: null });
   }, []);
 
-  const addTransaction = useCallback((payload) => {
-    const newTxn = {
-      ...payload,
-      id: `txn-${Date.now()}`,
-      amount: Number(Number(payload.amount).toFixed(2)),
-    };
-    setTransactions((prev) => [newTxn, ...prev]);
-    return newTxn;
-  }, []);
+  const bumpDataVersionAndRefresh = useCallback(async () => {
+    setDataVersion((v) => v + 1);
+    await Promise.all([refreshRecentTransactions(), refreshCategories()]);
+  }, [refreshRecentTransactions, refreshCategories]);
 
-  const updateTransaction = useCallback((id, updates) => {
-    setTransactions((prev) =>
-      prev.map((t) =>
-        t.id === id
-          ? {
-              ...t,
-              ...updates,
-              amount: Number(Number(updates.amount).toFixed(2)),
-            }
-          : t
-      )
-    );
-  }, []);
+  const addTransaction = useCallback(
+    async (payload) => {
+      const created = await transactionService.create(payload);
+      await bumpDataVersionAndRefresh();
+      return created;
+    },
+    [bumpDataVersionAndRefresh]
+  );
 
-  const deleteTransaction = useCallback((id) => {
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
-  }, []);
+  const updateTransaction = useCallback(
+    async (id, updates) => {
+      const updated = await transactionService.update(id, updates);
+      await bumpDataVersionAndRefresh();
+      return updated;
+    },
+    [bumpDataVersionAndRefresh]
+  );
 
-  const addCategory = useCallback((payload) => {
-    const newCat = {
-      id: `cat-${Date.now()}`,
-      name: payload.name.trim(),
-      type: payload.type,
-      icon: payload.icon || 'circle-dot',
-      color: payload.color || '#0F766E',
-      isSystem: false,
-    };
-    setCategories((prev) => [...prev, newCat]);
-    return newCat;
-  }, []);
+  const deleteTransaction = useCallback(
+    async (id) => {
+      const res = await transactionService.remove(id);
+      await bumpDataVersionAndRefresh();
+      return res;
+    },
+    [bumpDataVersionAndRefresh]
+  );
 
-  const updateCategory = useCallback((id, updates) => {
-    setCategories((prev) =>
-      prev.map((c) =>
-        c.id === id && !c.isSystem
-          ? { ...c, ...updates, name: updates.name ? updates.name.trim() : c.name }
-          : c
-      )
-    );
-  }, []);
+  const addCategory = useCallback(
+    async (payload) => {
+      const created = await categoryService.create(payload);
+      await refreshCategories();
+      return created;
+    },
+    [refreshCategories]
+  );
+
+  const updateCategory = useCallback(
+    async (id, updates) => {
+      const updated = await categoryService.update(id, updates);
+      await Promise.all([refreshCategories(), refreshRecentTransactions()]);
+      setDataVersion((v) => v + 1);
+      return updated;
+    },
+    [refreshCategories, refreshRecentTransactions]
+  );
 
   const deleteCategory = useCallback(
-    (id) => {
-      const target = categories.find((c) => c.id === id);
-      if (!target || target.isSystem) {
-        return { ok: false, reason: 'System default categories cannot be deleted.' };
-      }
-      const inUse = transactions.some((t) => t.categoryId === id);
-      if (inUse) {
-        return {
-          ok: false,
-          reason: 'Cannot delete a category that has existing transactions. Reassign or delete those transactions first.',
-        };
-      }
-      setCategories((prev) => prev.filter((c) => c.id !== id));
-      return { ok: true };
+    async (id, reassignTo = null) => {
+      const result = await categoryService.remove(id, reassignTo);
+      await bumpDataVersionAndRefresh();
+      return result;
     },
-    [categories, transactions]
+    [bumpDataVersionAndRefresh]
   );
 
   const updateUserProfile = useCallback(
@@ -222,9 +279,16 @@ export function FinanceProvider({ children }) {
 
   const value = useMemo(
     () => ({
-      transactions,
+      transactions: recentTransactions,
+      recentTransactions,
+      recentTotalCount,
+      recentLoading,
+      recentError,
       categories,
+      categoriesLoading,
+      categoriesError,
       categoryMap,
+      dataVersion,
       user,
       preferences,
       emailReportSettings,
@@ -233,6 +297,8 @@ export function FinanceProvider({ children }) {
       openAddTransactionModal,
       openEditTransactionModal,
       closeTransactionModal,
+      refreshCategories,
+      refreshRecentTransactions,
       addTransaction,
       updateTransaction,
       deleteTransaction,
@@ -246,9 +312,15 @@ export function FinanceProvider({ children }) {
       markAllNotificationsRead,
     }),
     [
-      transactions,
+      recentTransactions,
+      recentTotalCount,
+      recentLoading,
+      recentError,
       categories,
+      categoriesLoading,
+      categoriesError,
       categoryMap,
+      dataVersion,
       user,
       preferences,
       emailReportSettings,
@@ -257,6 +329,8 @@ export function FinanceProvider({ children }) {
       openAddTransactionModal,
       openEditTransactionModal,
       closeTransactionModal,
+      refreshCategories,
+      refreshRecentTransactions,
       addTransaction,
       updateTransaction,
       deleteTransaction,

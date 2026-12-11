@@ -17,11 +17,22 @@ export const DEFAULT_CHANNEL_BY_PAYMENT_METHOD = {
   credit_card: 'online',
   net_banking: 'online',
   bank_transfer: 'online',
-  other: 'offline',
+  other: null,
 };
+
+export function isChannelLockedForMethod(method) {
+  return DEFAULT_CHANNEL_BY_PAYMENT_METHOD[method] !== null && DEFAULT_CHANNEL_BY_PAYMENT_METHOD[method] !== undefined;
+}
 
 export function getDefaultChannelForPaymentMethod(method) {
   return DEFAULT_CHANNEL_BY_PAYMENT_METHOD[method] || 'online';
+}
+
+export function getChannelDetectionLabel(method, channel) {
+  if (!isChannelLockedForMethod(method)) {
+    return 'Manual selection for Other';
+  }
+  return channel === 'offline' ? 'Offline · Auto-detected' : 'Online · Auto-detected';
 }
 
 export const TRANSACTION_CHANNELS = [
@@ -93,6 +104,7 @@ export const CATEGORY_ICON_OPTIONS = [
   'home',
   'plane',
   'briefcase',
+  'building-2',
   'laptop',
   'trending-up',
   'circle-dot',

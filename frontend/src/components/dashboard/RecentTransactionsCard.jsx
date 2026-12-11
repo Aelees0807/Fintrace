@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, ArrowDownLeft, Receipt } from 'lucide-react';
-import { Badge, Button, Card, EmptyState } from '../common';
+import { ArrowRight, ArrowUpRight, ArrowDownLeft, Receipt, AlertCircle } from 'lucide-react';
+import { Badge, Button, Card, EmptyState, Skeleton } from '../common';
 import { getChannelLabel, getPaymentMethodLabel } from '../../utils/constants';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { CategoryIcon } from '../../utils/categoryIcons';
@@ -11,12 +11,15 @@ export function RecentTransactionsCard({
   categoryMap,
   currency,
   dateFormat,
+  loading = false,
+  error = null,
+  onRetry,
   onAddTransaction,
 }) {
   return (
     <Card
       title="Recent Transactions"
-      subtitle="Latest activity across accounts & channels"
+      subtitle="Latest records from your authenticated ledger"
       action={
         <Link to="/transactions">
           <Button variant="ghost" size="sm">
@@ -26,11 +29,33 @@ export function RecentTransactionsCard({
         </Link>
       }
     >
-      {transactions.length === 0 ? (
+      {error ? (
+        <EmptyState
+          icon={AlertCircle}
+          title="Unable to load recent transactions"
+          description={error}
+          action={
+            onRetry && (
+              <Button variant="secondary" size="sm" onClick={onRetry}>
+                Retry
+              </Button>
+            )
+          }
+        />
+      ) : loading && transactions.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '6px 0' }}>
+              <Skeleton width="55%" height={18} />
+              <Skeleton width="22%" height={18} />
+            </div>
+          ))}
+        </div>
+      ) : transactions.length === 0 ? (
         <EmptyState
           icon={Receipt}
-          title="No transactions recorded"
-          description="Start tracking your income and expenses to see activity here."
+          title="No transactions recorded yet"
+          description="Add your first income or expense transaction to start tracking your financial moves."
           action={
             <Button variant="primary" size="sm" onClick={onAddTransaction}>
               Add Transaction
@@ -40,7 +65,11 @@ export function RecentTransactionsCard({
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           {transactions.map((txn) => {
-            const cat = categoryMap.get(txn.categoryId) || { name: 'Other', icon: 'circle-dot', color: '#64748B' };
+            const cat = txn.category || categoryMap.get(txn.categoryId) || {
+              name: 'Other',
+              icon: 'circle-dot',
+              color: '#64748B',
+            };
             const isIncome = txn.type === 'income';
 
             return (

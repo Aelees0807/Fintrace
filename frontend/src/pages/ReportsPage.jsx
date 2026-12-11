@@ -41,8 +41,9 @@ export function ReportsPage() {
     let income = 0;
     let expenses = 0;
     reportRows.forEach((t) => {
-      if (t.type === 'income') income += t.amount;
-      else expenses += t.amount;
+      const amt = Number(t.amount) || 0;
+      if (t.type === 'income') income += amt;
+      else expenses += amt;
     });
     return {
       income,
@@ -85,7 +86,7 @@ export function ReportsPage() {
           catName,
           getPaymentMethodLabel(t.paymentMethod),
           getChannelLabel(t.channel),
-          t.amount.toFixed(2),
+          Number(t.amount || 0).toFixed(2),
           t.description || '',
           t.notes || '',
         ]
@@ -107,7 +108,7 @@ export function ReportsPage() {
     addToast({
       type: 'success',
       title: 'CSV downloaded',
-      message: `Exported ${reportRows.length} mock transactions to CSV.`,
+      message: `Exported ${reportRows.length} transactions to CSV.`,
     });
   };
 

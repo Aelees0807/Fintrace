@@ -11,7 +11,8 @@ Fintrace is a personal finance and expense management web application built with
 - **Phase 0 (Completed):** Architecture, database schema, security, UI/UX, testing, roadmap, and deployment plans in [`docs/`](docs/).
 - **Phase 1 (Completed):** Light-theme UI/UX design system, responsive shell, Dashboard, Transactions, Categories, Analytics, Reports (CSV export), and Settings.
 - **Phase 2 (Completed):** Ordered Supabase PostgreSQL migrations, constraints, indexes, triggers, RLS policies, and SQL verification test suite in [`supabase/`](supabase/).
-- **Phase 3 (Completed):** Supabase Auth (Register, Email Verification, Login, Forgot/Reset Password, Logout), `AuthContext`, `ProtectedRoute`, modular Flask backend (`GET /api/health`, `GET/PATCH /api/users/me`), `ES256` JWKS JWT middleware, and automated test suites.
+- **Phase 3 (Completed):** Supabase Auth (Register, 6-digit Email OTP Verification, Login, Forgot/Reset Password, Logout), `AuthContext`, `ProtectedRoute`, modular Flask backend (`GET /api/health`, `GET/PATCH /api/users/me`), and `ES256` JWKS JWT middleware.
+- **Phase 4 (Completed):** Database-backed Transactions & Categories REST APIs (`GET/POST/PATCH/DELETE /api/transactions` and `/api/categories`), server-side pagination/search/filtering/sorting, safe category reassignment deletion, 3-layer payment-method-to-channel enforcement, and live frontend integration.
 
 ---
 

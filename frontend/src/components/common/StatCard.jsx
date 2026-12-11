@@ -7,6 +7,7 @@ export function StatCard({
   icon: Icon,
   changePct,
   changeLabel = 'vs last month',
+  footerText = '',
   invertTrendColor = false,
   accentTone = 'primary',
 }) {
@@ -60,8 +61,8 @@ export function StatCard({
         {value}
       </div>
 
-      {hasTrend && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-xs)' }}>
+      {hasTrend ? (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-xs)', flexWrap: 'wrap' }}>
           <span
             className="tabular-nums"
             style={{
@@ -81,7 +82,11 @@ export function StatCard({
           </span>
           <span style={{ color: 'var(--text-muted)' }}>{changeLabel}</span>
         </div>
-      )}
+      ) : footerText ? (
+        <div className="tabular-nums" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+          {footerText}
+        </div>
+      ) : null}
     </div>
   );
 }

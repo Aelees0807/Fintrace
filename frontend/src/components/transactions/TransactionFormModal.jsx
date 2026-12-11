@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { useFinance } from '../../hooks/useFinance';
 import { useToast } from '../../hooks/useToast';
 import {
+  getChannelDetectionLabel,
   getDefaultChannelForPaymentMethod,
+  isChannelLockedForMethod,
   PAYMENT_METHODS,
   TRANSACTION_CHANNELS,
 } from '../../utils/constants';
 import { getTodayISO } from '../../utils/formatters';
-import { Button, Input, Modal, Select } from '../common';
+import { Badge, Button, Input, Modal, Select } from '../common';
 
 const EMPTY_FORM = {
   type: 'expense',
@@ -26,6 +29,9 @@ export function TransactionFormModal() {
     txnModalState,
     closeTransactionModal,
     categories,
+    categoriesLoading,
+    categoriesError,
+    refreshCategories,
     addTransaction,
     updateTransaction,
   } = useFinance();
@@ -34,6 +40,7 @@ export function TransactionFormModal() {
   const isEditing = Boolean(txnModalState.transaction);
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
 
   const availableCategories = useMemo(() => {
     return categories.filter((c) => c.type === 'both' || c.type === form.type);
@@ -41,8 +48,12 @@ export function TransactionFormModal() {
 
   useEffect(() => {
     if (!txnModalState.open) return;
+    if (categories.length === 0 && !categoriesLoading) {
+      refreshCategories();
+    }
     if (txnModalState.transaction) {
       const t = txnModalState.transaction;
+      const locked = isChannelLockedForMethod(t.paymentMethod);
       setForm({
         type: t.type,
         title: t.title,
@@ -50,7 +61,7 @@ export function TransactionFormModal() {
         categoryId: t.categoryId,
         date: t.date,
         paymentMethod: t.paymentMethod,
-        channel: t.channel,
+        channel: locked ? getDefaultChannelForPaymentMethod(t.paymentMethod) : t.channel,
         description: t.description || '',
         notes: t.notes || '',
       });
@@ -63,6 +74,7 @@ export function TransactionFormModal() {
       });
     }
     setErrors({});
+    setSubmitting(false);
   }, [txnModalState, categories]);
 
   const handleTypeChange = (nextType) => {
@@ -77,21 +89,30 @@ export function TransactionFormModal() {
   };
 
   const handlePaymentMethodChange = (nextMethod) => {
+    const derived = getDefaultChannelForPaymentMethod(nextMethod);
     setForm((prev) => ({
       ...prev,
       paymentMethod: nextMethod,
-      channel: getDefaultChannelForPaymentMethod(nextMethod),
+      channel: nextMethod === 'other' ? prev.channel || 'online' : derived,
     }));
     setErrors((prev) => ({ ...prev, paymentMethod: undefined, channel: undefined }));
   };
 
+  const channelLocked = isChannelLockedForMethod(form.paymentMethod);
+  const channelIndicator = getChannelDetectionLabel(form.paymentMethod, form.channel);
+
   const validate = () => {
     const nextErrors = {};
     if (!form.title.trim()) nextErrors.title = 'Transaction title is required.';
-    const numAmt = Number(form.amount);
-    if (!form.amount || !Number.isFinite(numAmt) || numAmt <= 0) {
+
+    const rawAmt = String(form.amount).trim();
+    const numAmt = Number(rawAmt);
+    if (!rawAmt || !Number.isFinite(numAmt) || numAmt <= 0) {
       nextErrors.amount = 'Enter a valid amount greater than 0.';
+    } else if (!/^\d+(\.\d{1,2})?$/.test(rawAmt)) {
+      nextErrors.amount = 'Amount can have at most two decimal places.';
     }
+
     if (!form.categoryId) nextErrors.categoryId = 'Select a category.';
     if (!form.date) nextErrors.date = 'Select a transaction date.';
     if (!form.paymentMethod) nextErrors.paymentMethod = 'Select a payment method.';
@@ -100,38 +121,59 @@ export function TransactionFormModal() {
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
 
     const payload = {
       type: form.type,
       title: form.title.trim(),
-      amount: Number(Number(form.amount).toFixed(2)),
+      amount: Number(form.amount).toFixed(2),
       categoryId: form.categoryId,
       date: form.date,
       paymentMethod: form.paymentMethod,
-      channel: form.channel,
+      channel: channelLocked ? getDefaultChannelForPaymentMethod(form.paymentMethod) : form.channel,
       description: form.description.trim(),
       notes: form.notes.trim(),
     };
 
-    if (isEditing) {
-      updateTransaction(txnModalState.transaction.id, payload);
+    setSubmitting(true);
+    try {
+      if (isEditing) {
+        await updateTransaction(txnModalState.transaction.id, payload);
+        addToast({
+          type: 'success',
+          title: 'Transaction updated',
+          message: `"${payload.title}" has been saved.`,
+        });
+      } else {
+        await addTransaction(payload);
+        addToast({
+          type: 'success',
+          title: 'Transaction recorded',
+          message: `"${payload.title}" has been added to your ledger.`,
+        });
+      }
+      closeTransactionModal();
+    } catch (err) {
+      if (err?.details && typeof err.details === 'object') {
+        const mapped = {};
+        if (err.details.title) mapped.title = err.details.title[0];
+        if (err.details.amount) mapped.amount = err.details.amount[0];
+        if (err.details.category_id) mapped.categoryId = err.details.category_id[0];
+        if (err.details.transaction_date) mapped.date = err.details.transaction_date[0];
+        if (err.details.payment_method) mapped.paymentMethod = err.details.payment_method[0];
+        if (err.details.transaction_channel) mapped.channel = err.details.transaction_channel[0];
+        setErrors((prev) => ({ ...prev, ...mapped }));
+      }
       addToast({
-        type: 'success',
-        title: 'Transaction updated',
-        message: `"${payload.title}" has been updated in demo state.`,
+        type: 'error',
+        title: isEditing ? 'Update failed' : 'Unable to save transaction',
+        message: err.message || 'Please review your inputs and try again.',
       });
-    } else {
-      addTransaction(payload);
-      addToast({
-        type: 'success',
-        title: 'Transaction recorded',
-        message: `"${payload.title}" has been added to your ledger.`,
-      });
+    } finally {
+      setSubmitting(false);
     }
-    closeTransactionModal();
   };
 
   return (
@@ -139,19 +181,24 @@ export function TransactionFormModal() {
       open={txnModalState.open}
       onClose={closeTransactionModal}
       title={isEditing ? 'Edit Transaction' : 'Add Transaction'}
-      subtitle="Payment method and transaction channel are tracked independently."
+      subtitle="Transaction channel auto-detects from payment method (manual for Other)."
       footer={
         <>
-          <Button variant="secondary" onClick={closeTransactionModal}>
+          <Button variant="secondary" onClick={closeTransactionModal} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" form="transaction-form" variant="primary">
-            {isEditing ? 'Save Changes' : 'Add Transaction'}
+          <Button type="submit" form="transaction-form" variant="primary" disabled={submitting}>
+            {submitting ? 'Saving...' : isEditing ? 'Save Changes' : 'Add Transaction'}
           </Button>
         </>
       }
     >
-      <form id="transaction-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }} noValidate>
+      <form
+        id="transaction-form"
+        onSubmit={handleSubmit}
+        style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
+        noValidate
+      >
         <div className="ft-field">
           <span className="ft-label">
             Transaction Type<span className="ft-required">*</span>
@@ -204,18 +251,44 @@ export function TransactionFormModal() {
         </div>
 
         <div className="grid-2-col" style={{ gap: 'var(--space-3)' }}>
-          <Select
-            label="Category"
-            required
-            value={form.categoryId}
-            onChange={(e) => {
-              setForm((p) => ({ ...p, categoryId: e.target.value }));
-              setErrors((p) => ({ ...p, categoryId: undefined }));
-            }}
-            options={availableCategories.map((c) => ({ value: c.id, label: c.name }))}
-            placeholder="Select category"
-            error={errors.categoryId}
-          />
+          <div className="ft-field">
+            <Select
+              label="Category"
+              required
+              value={form.categoryId}
+              onChange={(e) => {
+                setForm((p) => ({ ...p, categoryId: e.target.value }));
+                setErrors((p) => ({ ...p, categoryId: undefined }));
+              }}
+              options={availableCategories.map((c) => ({ value: c.id, label: c.name }))}
+              placeholder={
+                categoriesLoading
+                  ? 'Loading categories...'
+                  : availableCategories.length === 0
+                  ? 'No categories loaded'
+                  : 'Select category'
+              }
+              error={errors.categoryId || categoriesError}
+            />
+            {!categoriesLoading && availableCategories.length === 0 && (
+              <button
+                type="button"
+                onClick={refreshCategories}
+                style={{
+                  alignSelf: 'flex-start',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--color-primary)',
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                Retry loading categories
+              </button>
+            )}
+          </div>
           <Input
             label="Date"
             required
@@ -239,27 +312,42 @@ export function TransactionFormModal() {
             error={errors.paymentMethod}
           />
           <div className="ft-field">
-            <span className="ft-label">
-              Transaction Channel<span className="ft-required">*</span>
-            </span>
-            <div className="ft-segmented" role="group" aria-label="Transaction Channel" style={{ height: 38 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <span className="ft-label">
+                Transaction Channel<span className="ft-required">*</span>
+              </span>
+              <Badge variant={form.channel === 'online' ? 'info' : 'neutral'}>
+                {channelLocked && <Lock size={10} />}
+                {channelIndicator}
+              </Badge>
+            </div>
+            <div
+              className="ft-segmented"
+              role="group"
+              aria-label="Transaction Channel"
+              style={{ height: 38, opacity: channelLocked ? 0.8 : 1 }}
+            >
               {TRANSACTION_CHANNELS.map((ch) => (
                 <button
                   key={ch.value}
                   type="button"
-                  style={{ flex: 1 }}
+                  disabled={channelLocked}
+                  style={{
+                    flex: 1,
+                    cursor: channelLocked ? 'not-allowed' : 'pointer',
+                  }}
                   className={`ft-segmented-btn ${form.channel === ch.value ? 'active' : ''}`}
-                  onClick={() => setForm((p) => ({ ...p, channel: ch.value }))}
+                  onClick={() => {
+                    if (!channelLocked) {
+                      setForm((p) => ({ ...p, channel: ch.value }));
+                    }
+                  }}
                 >
                   {ch.label}
                 </button>
               ))}
             </div>
-            {errors.channel ? (
-              <span className="ft-error-text">{errors.channel}</span>
-            ) : (
-              <span className="ft-helper-text">Auto-selected from payment method — change anytime.</span>
-            )}
+            {errors.channel && <span className="ft-error-text">{errors.channel}</span>}
           </div>
         </div>
 

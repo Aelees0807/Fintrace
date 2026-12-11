@@ -5,6 +5,10 @@ from app.errors.handlers import register_error_handlers
 from app.extensions import init_extensions
 from app.routes.health import health_bp
 from app.routes.users import users_bp
+from app.routes.categories import categories_bp
+from app.routes.transactions import transactions_bp
+from app.routes.analytics import analytics_bp
+from app.routes.budgets import budgets_bp
 
 
 def _configure_logging(app: Flask) -> None:
@@ -50,6 +54,10 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     app.register_blueprint(health_bp)
     app.register_blueprint(users_bp)
+    app.register_blueprint(categories_bp)
+    app.register_blueprint(transactions_bp)
+    app.register_blueprint(analytics_bp)
+    app.register_blueprint(budgets_bp)
 
     @app.after_request
     def apply_security_headers(response):

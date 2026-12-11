@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Plus,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useFinance } from '../hooks/useFinance';
 import { useToast } from '../hooks/useToast';
+import { transactionService } from '../services/transactionService';
 import {
   getChannelLabel,
   getPaymentMethodLabel,
@@ -34,14 +35,21 @@ import {
   Skeleton,
 } from '../components/common';
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 10;
+
+const SORT_MAP = {
+  date_desc: { sort_by: 'transaction_date', sort_order: 'desc' },
+  date_asc: { sort_by: 'transaction_date', sort_order: 'asc' },
+  amount_desc: { sort_by: 'amount', sort_order: 'desc' },
+  amount_asc: { sort_by: 'amount', sort_order: 'asc' },
+};
 
 export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
-    transactions,
     categories,
     categoryMap,
+    dataVersion,
     preferences,
     openAddTransactionModal,
     openEditTransactionModal,
@@ -50,71 +58,126 @@ export function TransactionsPage() {
   const { addToast } = useToast();
 
   const [search, setSearch] = useState(() => searchParams.get('q') || '');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [methodFilter, setMethodFilter] = useState('');
-  const [channelFilter, setChannelFilter] = useState('');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(() => searchParams.get('q') || '');
+  const [typeFilter, setTypeFilter] = useState(
+    () => searchParams.get('transaction_type') || searchParams.get('type') || ''
+  );
+  const [categoryFilter, setCategoryFilter] = useState(() => searchParams.get('category_id') || '');
+  const [methodFilter, setMethodFilter] = useState(() => searchParams.get('payment_method') || '');
+  const [channelFilter, setChannelFilter] = useState(
+    () => searchParams.get('transaction_channel') || searchParams.get('channel') || ''
+  );
+  const [startDate, setStartDate] = useState(() => searchParams.get('start_date') || '');
+  const [endDate, setEndDate] = useState(() => searchParams.get('end_date') || '');
   const [sortBy, setSortBy] = useState('date_desc');
   const [page, setPage] = useState(1);
 
-  const [isLoading, setIsLoading] = useState(false);
-  const [hasError, setHasError] = useState(false);
+  const [rows, setRows] = useState([]);
+  const [meta, setMeta] = useState({ page: 1, per_page: PAGE_SIZE, total: 0, total_pages: 1 });
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     const q = searchParams.get('q');
+    const cat = searchParams.get('category_id');
+    const tType = searchParams.get('transaction_type') || searchParams.get('type');
+    const pm = searchParams.get('payment_method');
+    const ch = searchParams.get('transaction_channel') || searchParams.get('channel');
+    const sDate = searchParams.get('start_date');
+    const eDate = searchParams.get('end_date');
+
     if (q !== null && q !== search) {
       setSearch(q);
+      setDebouncedSearch(q);
+      setPage(1);
+    }
+    if (cat !== null && cat !== categoryFilter) {
+      setCategoryFilter(cat);
+      setPage(1);
+    }
+    if (tType !== null && tType !== typeFilter) {
+      setTypeFilter(tType);
+      setPage(1);
+    }
+    if (pm !== null && pm !== methodFilter) {
+      setMethodFilter(pm);
+      setPage(1);
+    }
+    if (ch !== null && ch !== channelFilter) {
+      setChannelFilter(ch);
+      setPage(1);
+    }
+    if (sDate !== null && sDate !== startDate) {
+      setStartDate(sDate);
+      setPage(1);
+    }
+    if (eDate !== null && eDate !== endDate) {
+      setEndDate(eDate);
       setPage(1);
     }
   }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filteredTransactions = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = transactions.filter((t) => {
-      if (typeFilter && t.type !== typeFilter) return false;
-      if (categoryFilter && t.categoryId !== categoryFilter) return false;
-      if (methodFilter && t.paymentMethod !== methodFilter) return false;
-      if (channelFilter && t.channel !== channelFilter) return false;
-      if (startDate && t.date < startDate) return false;
-      if (endDate && t.date > endDate) return false;
-      if (q) {
-        const hay = `${t.title} ${t.description || ''} ${t.notes || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
-    return [...list].sort((a, b) => {
-      switch (sortBy) {
-        case 'date_asc':
-          return a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
-        case 'amount_desc':
-          return b.amount - a.amount;
-        case 'amount_asc':
-          return a.amount - b.amount;
-        case 'date_desc':
-        default:
-          return b.date.localeCompare(a.date) || b.id.localeCompare(a.id);
-      }
-    });
-  }, [transactions, search, typeFilter, categoryFilter, methodFilter, channelFilter, startDate, endDate, sortBy]);
+  const fetchTransactions = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMsg('');
+    const sortCfg = SORT_MAP[sortBy] || SORT_MAP.date_desc;
 
-  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paginatedRows = filteredTransactions.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+    try {
+      const res = await transactionService.list({
+        page,
+        per_page: PAGE_SIZE,
+        q: debouncedSearch,
+        transaction_type: typeFilter,
+        category_id: categoryFilter,
+        payment_method: methodFilter,
+        transaction_channel: channelFilter,
+        start_date: startDate,
+        end_date: endDate,
+        sort_by: sortCfg.sort_by,
+        sort_order: sortCfg.sort_order,
+      });
+      setRows(res.items);
+      setMeta(res.meta);
+    } catch (err) {
+      setErrorMsg(err.message || 'Unable to load transactions.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [
+    page,
+    debouncedSearch,
+    typeFilter,
+    categoryFilter,
+    methodFilter,
+    channelFilter,
+    startDate,
+    endDate,
+    sortBy,
+  ]);
 
-  const filteredTotals = useMemo(() => {
+  useEffect(() => {
+    fetchTransactions();
+  }, [fetchTransactions, dataVersion]);
+
+  const pageTotals = useMemo(() => {
     let income = 0;
     let expense = 0;
-    filteredTransactions.forEach((t) => {
-      if (t.type === 'income') income += t.amount;
-      else expense += t.amount;
+    rows.forEach((t) => {
+      const amt = Number(t.amount) || 0;
+      if (t.type === 'income') income += amt;
+      else expense += amt;
     });
     return { income, expense };
-  }, [filteredTransactions]);
+  }, [rows]);
 
   const hasActiveFilters = Boolean(
     search || typeFilter || categoryFilter || methodFilter || channelFilter || startDate || endDate
@@ -122,6 +185,7 @@ export function TransactionsPage() {
 
   const resetFilters = () => {
     setSearch('');
+    setDebouncedSearch('');
     setTypeFilter('');
     setCategoryFilter('');
     setMethodFilter('');
@@ -130,38 +194,41 @@ export function TransactionsPage() {
     setEndDate('');
     setSortBy('date_desc');
     setPage(1);
-    if (searchParams.has('q')) {
+    if (Array.from(searchParams.keys()).length > 0) {
       setSearchParams({});
     }
   };
 
-  const handleSimulatedRefresh = () => {
-    setHasError(false);
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-    }, 350);
-  };
-
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleteTarget) return;
-    deleteTransaction(deleteTarget.id);
-    addToast({
-      type: 'success',
-      title: 'Transaction deleted',
-      message: `"${deleteTarget.title}" was removed from the ledger.`,
-    });
-    setDeleteTarget(null);
+    setDeleting(true);
+    try {
+      await deleteTransaction(deleteTarget.id);
+      addToast({
+        type: 'success',
+        title: 'Transaction deleted',
+        message: `"${deleteTarget.title}" was removed.`,
+      });
+      setDeleteTarget(null);
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Delete failed',
+        message: err.message || 'Could not delete transaction.',
+      });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
       <PageHeader
         title="Transactions"
-        description="Search, filter, sort, and manage income and expense entries across all channels."
+        description="Search, filter, sort, and manage your income and expense records."
         actions={
           <>
-            <Button variant="secondary" onClick={handleSimulatedRefresh} aria-label="Refresh transactions">
+            <Button variant="secondary" onClick={fetchTransactions} aria-label="Refresh transactions">
               <RefreshCw size={15} />
               Refresh
             </Button>
@@ -177,7 +244,7 @@ export function TransactionsPage() {
       <Card>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--space-3)' }}>
-            <div style={{ gridColumn: 'span 1' }}>
+            <div>
               <label className="ft-label" style={{ display: 'block', marginBottom: 6 }}>
                 Search
               </label>
@@ -185,6 +252,10 @@ export function TransactionsPage() {
                 value={search}
                 onChange={(val) => {
                   setSearch(val);
+                  setPage(1);
+                }}
+                onSubmit={(val) => {
+                  setDebouncedSearch(val);
                   setPage(1);
                 }}
                 placeholder="Title, description, notes..."
@@ -274,7 +345,10 @@ export function TransactionsPage() {
                 <Select
                   label="Sort By"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
+                  onChange={(e) => {
+                    setSortBy(e.target.value);
+                    setPage(1);
+                  }}
                   options={[
                     { value: 'date_desc', label: 'Date: Newest First' },
                     { value: 'date_asc', label: 'Date: Oldest First' },
@@ -288,10 +362,10 @@ export function TransactionsPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 'var(--text-sm)' }}>
                 <span className="tabular-nums" style={{ color: 'var(--color-success)', fontWeight: 600 }}>
-                  In: {formatCurrency(filteredTotals.income, preferences.currency)}
+                  Page In: {formatCurrency(pageTotals.income, preferences.currency)}
                 </span>
                 <span className="tabular-nums" style={{ color: 'var(--color-error)', fontWeight: 600 }}>
-                  Out: {formatCurrency(filteredTotals.expense, preferences.currency)}
+                  Page Out: {formatCurrency(pageTotals.expense, preferences.currency)}
                 </span>
               </div>
               {hasActiveFilters && (
@@ -305,15 +379,15 @@ export function TransactionsPage() {
         </div>
       </Card>
 
-      {/* Transactions List Card */}
+      {/* Transactions Table / Cards */}
       <Card>
-        {hasError ? (
+        {errorMsg ? (
           <EmptyState
             icon={AlertCircle}
             title="Unable to load transactions"
-            description="A temporary issue prevented displaying the ledger. Retry to reload demonstration data."
+            description={errorMsg}
             action={
-              <Button variant="primary" size="sm" onClick={handleSimulatedRefresh}>
+              <Button variant="primary" size="sm" onClick={fetchTransactions}>
                 Retry
               </Button>
             }
@@ -328,7 +402,7 @@ export function TransactionsPage() {
               </div>
             ))}
           </div>
-        ) : paginatedRows.length === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={ArrowLeftRight}
             title={hasActiveFilters ? 'No matching transactions' : 'No transactions yet'}
@@ -351,7 +425,6 @@ export function TransactionsPage() {
           />
         ) : (
           <>
-            {/* Desktop Table */}
             <div className="ft-table-wrap desktop-only">
               <table className="ft-table">
                 <thead>
@@ -366,8 +439,8 @@ export function TransactionsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {paginatedRows.map((txn) => {
-                    const cat = categoryMap.get(txn.categoryId) || {
+                  {rows.map((txn) => {
+                    const cat = txn.category || categoryMap.get(txn.categoryId) || {
                       name: 'Other',
                       icon: 'circle-dot',
                       color: '#64748B',
@@ -453,8 +526,8 @@ export function TransactionsPage() {
 
             {/* Mobile Cards */}
             <div className="mobile-only" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-              {paginatedRows.map((txn) => {
-                const cat = categoryMap.get(txn.categoryId) || {
+              {rows.map((txn) => {
+                const cat = txn.category || categoryMap.get(txn.categoryId) || {
                   name: 'Other',
                   icon: 'circle-dot',
                   color: '#64748B',
@@ -522,10 +595,10 @@ export function TransactionsPage() {
             </div>
 
             <Pagination
-              page={safePage}
-              totalPages={totalPages}
-              totalItems={filteredTransactions.length}
-              pageSize={PAGE_SIZE}
+              page={meta.page}
+              totalPages={meta.total_pages}
+              totalItems={meta.total}
+              pageSize={meta.per_page}
               onPageChange={setPage}
             />
           </>
@@ -534,15 +607,15 @@ export function TransactionsPage() {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !deleting && setDeleteTarget(null)}
         onConfirm={confirmDelete}
         title="Delete Transaction"
         message={
           deleteTarget
-            ? `Are you sure you want to delete "${deleteTarget.title}" (${formatCurrency(deleteTarget.amount, preferences.currency)})?`
+            ? `Are you sure you want to permanently delete "${deleteTarget.title}" (${formatCurrency(deleteTarget.amount, preferences.currency)})?`
             : ''
         }
-        confirmLabel="Delete"
+        confirmLabel={deleting ? 'Deleting...' : 'Delete'}
       />
     </div>
   );

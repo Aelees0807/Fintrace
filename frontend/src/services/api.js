@@ -17,12 +17,34 @@ export class ApiError extends Error {
   }
 }
 
-async function getValidAccessToken() {
+export function buildQueryString(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && String(value).trim() !== '') {
+      sp.set(key, String(value).trim());
+    }
+  });
+  const qs = sp.toString();
+  return qs ? `?${qs}` : '';
+}
+
+async function getValidAccessToken(forceRefresh = false) {
   if (!supabase) {
     throw new ApiError('Supabase client is not configured.', {
       status: 500,
       code: 'SUPABASE_NOT_CONFIGURED',
     });
+  }
+
+  if (forceRefresh) {
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error || !data?.session?.access_token) {
+      throw new ApiError('Your authentication session has expired. Please sign in again.', {
+        status: 401,
+        code: 'SESSION_EXPIRED',
+      });
+    }
+    return data.session.access_token;
   }
 
   const { data, error } = await supabase.auth.getSession();
@@ -35,19 +57,16 @@ async function getValidAccessToken() {
   return data.session.access_token;
 }
 
-export async function apiRequest(path, { method = 'GET', body, auth = true } = {}) {
+async function performFetch(path, { method, body, token }) {
   const headers = {
     'Content-Type': 'application/json',
   };
-
-  if (auth) {
-    const token = await getValidAccessToken();
+  if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  let response;
   try {
-    response = await fetch(`${API_ORIGIN}${path}`, {
+    return await fetch(`${API_ORIGIN}${path}`, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -57,6 +76,20 @@ export async function apiRequest(path, { method = 'GET', body, auth = true } = {
       status: 0,
       code: 'NETWORK_ERROR',
     });
+  }
+}
+
+export async function apiRequest(
+  path,
+  { method = 'GET', body, auth = true, includeMeta = false } = {}
+) {
+  let token = auth ? await getValidAccessToken(false) : null;
+  let response = await performFetch(path, { method, body, token });
+
+  // Retry once on 401 by refreshing the Supabase session cleanly
+  if (auth && response.status === 401) {
+    token = await getValidAccessToken(true);
+    response = await performFetch(path, { method, body, token });
   }
 
   let payload = null;
@@ -75,6 +108,12 @@ export async function apiRequest(path, { method = 'GET', body, auth = true } = {
     });
   }
 
+  if (includeMeta) {
+    return {
+      data: payload?.data ?? [],
+      meta: payload?.meta ?? null,
+    };
+  }
   return payload?.data ?? payload;
 }
 
