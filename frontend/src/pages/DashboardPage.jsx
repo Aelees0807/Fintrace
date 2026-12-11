@@ -22,6 +22,7 @@ import {
   PaymentMethodAnalysisCard,
 } from '../components/dashboard/PaymentChannelCards';
 import { BudgetOverviewWidget } from '../components/budgets/BudgetOverviewWidget';
+import { UpcomingRecurringWidget } from '../components/recurring/UpcomingRecurringWidget';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export function DashboardPage() {
     user,
     preferences,
     openAddTransactionModal,
+    bumpDataVersionAndRefresh,
   } = useFinance();
 
   const {
@@ -228,8 +230,16 @@ export function DashboardPage() {
             <FinancialInsightsCard insightsData={insightsData} loading={loading} />
           </section>
 
-          {/* Active Budgets Summary Integration */}
-          <BudgetOverviewWidget dataVersion={dataVersion} currency={preferences.currency} />
+          {/* Active Budgets & Upcoming Recurring Widgets */}
+          <section className="grid-2-col">
+            <BudgetOverviewWidget dataVersion={dataVersion} currency={preferences.currency} />
+            <UpcomingRecurringWidget
+              dataVersion={dataVersion}
+              currency={preferences.currency}
+              dateFormat={preferences.dateFormat}
+              onUpdated={bumpDataVersionAndRefresh}
+            />
+          </section>
 
           {/* Secondary Breakdowns: Savings Trend + Income Categories */}
           <section className="grid-2-col">

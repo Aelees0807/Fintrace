@@ -21,7 +21,7 @@ from app.utils.supabase_rest import (
 )
 
 TRANSACTION_SELECT = (
-    "id,user_id,category_id,title,description,amount,transaction_type,"
+    "id,user_id,category_id,recurring_transaction_id,title,description,amount,transaction_type,"
     "transaction_date,payment_method,transaction_channel,notes,created_at,updated_at,"
     "category:categories(id,name,icon,color,type,is_default)"
 )
@@ -39,6 +39,7 @@ def _serialize_transaction(row: dict[str, Any]) -> dict[str, Any]:
         "id": row["id"],
         "user_id": row["user_id"],
         "category_id": row["category_id"],
+        "recurring_transaction_id": row.get("recurring_transaction_id"),
         "category": row.get("category"),
         "title": row["title"],
         "description": row.get("description"),

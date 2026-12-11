@@ -223,3 +223,15 @@ def rest_rpc(
         raise _map_postgrest_error(resp, f"Failed to execute {function_name}.")
 
     return resp.json() if resp.content else []
+
+
+def get_service_role_token() -> str:
+    """Return configured Supabase service role key strictly for CLI/worker jobs."""
+    key = (current_app.config.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    if not key:
+        raise SupabaseRestError(
+            "SERVICE_ROLE_MISSING",
+            "SUPABASE_SERVICE_ROLE_KEY is required for background worker execution.",
+            500,
+        )
+    return key

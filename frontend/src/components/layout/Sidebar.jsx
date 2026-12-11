@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   Tags,
   Target,
+  Repeat,
   BarChart3,
   FileSpreadsheet,
   Settings,
@@ -20,6 +21,7 @@ import { UserAvatar } from '../common';
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
+  { to: '/recurring', label: 'Recurring', icon: Repeat },
   { to: '/categories', label: 'Categories', icon: Tags },
   { to: '/budgets', label: 'Budgets', icon: Target },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },

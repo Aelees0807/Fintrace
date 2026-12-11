@@ -449,7 +449,10 @@ export function TransactionsPage() {
                     return (
                       <tr key={txn.id}>
                         <td>
-                          <div style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{txn.title}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{txn.title}</span>
+                            {txn.recurringTransactionId && <Badge variant="primary">Recurring</Badge>}
+                          </div>
                           {txn.description && (
                             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
                               {txn.description}

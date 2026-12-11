@@ -25,6 +25,7 @@ export function Topbar({ onOpenSidebar }) {
     preferences,
     toggleTheme,
     notifications,
+    totalUnreadNotifications,
     unreadAlertCount,
     markNotificationRead,
     markAllNotificationsRead,
@@ -44,7 +45,7 @@ export function Topbar({ onOpenSidebar }) {
   };
 
   const [globalQuery, setGlobalQuery] = useState('');
-  const unreadCount = unreadAlertCount ?? notifications.filter((n) => !n.read).length;
+  const unreadCount = totalUnreadNotifications ?? unreadAlertCount ?? notifications.filter((n) => !n.read).length;
 
   const handleGlobalSearch = (q) => {
     const trimmed = (q || '').trim();
@@ -167,9 +168,9 @@ export function Topbar({ onOpenSidebar }) {
                     <div
                       key={n.id}
                       onClick={() => {
-                        if (!n.read) markNotificationRead(n.id);
+                        if (!n.read) markNotificationRead(n.id, n.kind || 'budget');
                         close();
-                        navigate('/budgets');
+                        navigate(n.route || '/budgets');
                       }}
                       style={{
                         padding: '8px 10px',

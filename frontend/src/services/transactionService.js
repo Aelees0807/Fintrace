@@ -6,6 +6,7 @@ export function normalizeTransactionFromApi(row) {
     id: row.id,
     userId: row.user_id,
     categoryId: row.category_id,
+    recurringTransactionId: row.recurring_transaction_id || null,
     category: row.category || null,
     title: row.title,
     description: row.description || '',
