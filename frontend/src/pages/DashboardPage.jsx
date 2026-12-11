@@ -21,6 +21,7 @@ import {
   ChannelAnalysisCard,
   PaymentMethodAnalysisCard,
 } from '../components/dashboard/PaymentChannelCards';
+import { BudgetOverviewWidget } from '../components/budgets/BudgetOverviewWidget';
 
 export function DashboardPage() {
   const navigate = useNavigate();
@@ -226,6 +227,9 @@ export function DashboardPage() {
 
             <FinancialInsightsCard insightsData={insightsData} loading={loading} />
           </section>
+
+          {/* Active Budgets Summary Integration */}
+          <BudgetOverviewWidget dataVersion={dataVersion} currency={preferences.currency} />
 
           {/* Secondary Breakdowns: Savings Trend + Income Categories */}
           <section className="grid-2-col">

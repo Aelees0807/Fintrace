@@ -25,6 +25,8 @@ export function Topbar({ onOpenSidebar }) {
     preferences,
     toggleTheme,
     notifications,
+    unreadAlertCount,
+    markNotificationRead,
     markAllNotificationsRead,
     openAddTransactionModal,
   } = useFinance();
@@ -42,7 +44,7 @@ export function Topbar({ onOpenSidebar }) {
   };
 
   const [globalQuery, setGlobalQuery] = useState('');
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = unreadAlertCount ?? notifications.filter((n) => !n.read).length;
 
   const handleGlobalSearch = (q) => {
     const trimmed = (q || '').trim();
@@ -156,28 +158,38 @@ export function Topbar({ onOpenSidebar }) {
                 )}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6, maxHeight: 260, overflowY: 'auto' }}>
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    onClick={close}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: n.read ? 'transparent' : 'var(--color-primary-soft)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                      <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        {n.title}
-                      </span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{n.time}</span>
-                    </div>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
-                      {n.message}
-                    </p>
+                {notifications.length === 0 ? (
+                  <div style={{ padding: '16px 10px', textAlign: 'center', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                    No budget alerts yet. Threshold alerts appear at 70%, 90%, and 100% usage.
                   </div>
-                ))}
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      onClick={() => {
+                        if (!n.read) markNotificationRead(n.id);
+                        close();
+                        navigate('/budgets');
+                      }}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: n.read ? 'transparent' : 'var(--color-primary-soft)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          {n.title}
+                        </span>
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{n.time}</span>
+                      </div>
+                      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
+                        {n.message}
+                      </p>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
           )}

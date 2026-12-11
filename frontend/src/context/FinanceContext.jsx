@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   INITIAL_MOCK_EMAIL_REPORTS,
-  INITIAL_MOCK_NOTIFICATIONS,
   INITIAL_MOCK_PREFERENCES,
 } from '../data/user';
 import { categoryService } from '../services/categoryService';
 import { transactionService } from '../services/transactionService';
+import { budgetService } from '../services/budgetService';
 import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext(null);
@@ -52,7 +52,9 @@ export function FinanceProvider({ children }) {
     };
   });
   const [emailReportSettings, setEmailReportSettings] = useState(INITIAL_MOCK_EMAIL_REPORTS);
-  const [notifications, setNotifications] = useState(INITIAL_MOCK_NOTIFICATIONS);
+  const [budgetAlerts, setBudgetAlerts] = useState([]);
+  const [unreadAlertCount, setUnreadAlertCount] = useState(0);
+  const [budgetAlertsEnabled, setBudgetAlertsEnabled] = useState(true);
   const [txnModalState, setTxnModalState] = useState({ open: false, transaction: null });
 
   // Sync currency & date_format from verified backend profile
@@ -116,19 +118,40 @@ export function FinanceProvider({ children }) {
     }
   }, [isAuthenticated, isEmailVerified]);
 
-  // Fetch real categories & recent transactions on login; clear on logout
+  const refreshBudgetAlerts = useCallback(async () => {
+    if (!isAuthenticated || !isEmailVerified) {
+      setBudgetAlerts([]);
+      setUnreadAlertCount(0);
+      return [];
+    }
+    try {
+      const res = await budgetService.listAlerts({ page: 1, per_page: 10 });
+      setBudgetAlerts(res.alerts || []);
+      setUnreadAlertCount(res.unreadCount ?? 0);
+      setBudgetAlertsEnabled(res.budgetAlertsEnabled ?? true);
+      return res.alerts || [];
+    } catch {
+      // Non-blocking in case Phase 6 SQL migration has not yet been applied
+      return [];
+    }
+  }, [isAuthenticated, isEmailVerified]);
+
+  // Fetch real categories, recent transactions & budget alerts on login; clear on logout
   useEffect(() => {
     if (isAuthenticated && isEmailVerified) {
       refreshCategories();
       refreshRecentTransactions();
+      refreshBudgetAlerts();
     } else {
       setCategories([]);
       setCategoriesError(null);
       setRecentTransactions([]);
       setRecentTotalCount(0);
       setRecentError(null);
+      setBudgetAlerts([]);
+      setUnreadAlertCount(0);
     }
-  }, [isAuthenticated, isEmailVerified, refreshCategories, refreshRecentTransactions]);
+  }, [isAuthenticated, isEmailVerified, refreshCategories, refreshRecentTransactions, refreshBudgetAlerts]);
 
   // Apply light/dark theme attribute on document root (light is default)
   useEffect(() => {
@@ -171,8 +194,8 @@ export function FinanceProvider({ children }) {
 
   const bumpDataVersionAndRefresh = useCallback(async () => {
     setDataVersion((v) => v + 1);
-    await Promise.all([refreshRecentTransactions(), refreshCategories()]);
-  }, [refreshRecentTransactions, refreshCategories]);
+    await Promise.all([refreshRecentTransactions(), refreshCategories(), refreshBudgetAlerts()]);
+  }, [refreshRecentTransactions, refreshCategories, refreshBudgetAlerts]);
 
   const addTransaction = useCallback(
     async (payload) => {
@@ -271,9 +294,52 @@ export function FinanceProvider({ children }) {
     setEmailReportSettings((prev) => ({ ...prev, ...updates }));
   }, []);
 
-  const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+  const markNotificationRead = useCallback(
+    async (alertId) => {
+      try {
+        await budgetService.markAlertRead(alertId);
+        await refreshBudgetAlerts();
+      } catch {
+        setBudgetAlerts((prev) =>
+          prev.map((a) => (a.id === alertId ? { ...a, is_read: true } : a))
+        );
+      }
+    },
+    [refreshBudgetAlerts]
+  );
+
+  const markAllNotificationsRead = useCallback(async () => {
+    try {
+      await budgetService.markAllAlertsRead();
+      await refreshBudgetAlerts();
+    } catch {
+      setBudgetAlerts((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      setUnreadAlertCount(0);
+    }
+  }, [refreshBudgetAlerts]);
+
+  const toggleBudgetAlerts = useCallback(
+    async (nextEnabled) => {
+      const res = await budgetService.updateAlertPreferences(nextEnabled);
+      setBudgetAlertsEnabled(Boolean(res.budget_alerts_enabled));
+      await refreshBudgetAlerts();
+      return res;
+    },
+    [refreshBudgetAlerts]
+  );
+
+  const notifications = useMemo(
+    () =>
+      budgetAlerts.map((a) => ({
+        id: a.id,
+        title: a.title,
+        message: a.message,
+        read: Boolean(a.is_read),
+        level: a.alert_level,
+        time: a.created_at ? a.created_at.slice(0, 10) : '',
+      })),
+    [budgetAlerts]
+  );
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
@@ -293,12 +359,17 @@ export function FinanceProvider({ children }) {
       preferences,
       emailReportSettings,
       notifications,
+      budgetAlerts,
+      unreadAlertCount,
+      budgetAlertsEnabled,
       txnModalState,
       openAddTransactionModal,
       openEditTransactionModal,
       closeTransactionModal,
       refreshCategories,
       refreshRecentTransactions,
+      refreshBudgetAlerts,
+      bumpDataVersionAndRefresh,
       addTransaction,
       updateTransaction,
       deleteTransaction,
@@ -309,7 +380,9 @@ export function FinanceProvider({ children }) {
       updatePreferences,
       toggleTheme,
       updateEmailReportSettings,
+      markNotificationRead,
       markAllNotificationsRead,
+      toggleBudgetAlerts,
     }),
     [
       recentTransactions,
@@ -325,12 +398,17 @@ export function FinanceProvider({ children }) {
       preferences,
       emailReportSettings,
       notifications,
+      budgetAlerts,
+      unreadAlertCount,
+      budgetAlertsEnabled,
       txnModalState,
       openAddTransactionModal,
       openEditTransactionModal,
       closeTransactionModal,
       refreshCategories,
       refreshRecentTransactions,
+      refreshBudgetAlerts,
+      bumpDataVersionAndRefresh,
       addTransaction,
       updateTransaction,
       deleteTransaction,
@@ -341,7 +419,9 @@ export function FinanceProvider({ children }) {
       updatePreferences,
       toggleTheme,
       updateEmailReportSettings,
+      markNotificationRead,
       markAllNotificationsRead,
+      toggleBudgetAlerts,
     ]
   );
 
