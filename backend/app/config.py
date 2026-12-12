@@ -46,9 +46,16 @@ class BaseConfig:
     SUPABASE_SERVICE_ROLE_KEY = ""
 
     FRONTEND_URL = "http://localhost:5173"
+    BACKEND_BASE_URL = "http://127.0.0.1:5000"
     CORS_ALLOWED_ORIGINS = ["http://localhost:5173"]
     RATELIMIT_STORAGE_URI = "memory://"
     RATELIMIT_HEADERS_ENABLED = True
+    RESEND_API_KEY = ""
+    REPORT_FROM_EMAIL = ""
+    REPORT_FROM_NAME = "Fintrace"
+    REPORT_STORAGE_DIR = str(BACKEND_DIR / "storage" / "reports")
+    MAX_REPORT_BYTES = 15 * 1024 * 1024
+    MAX_EMAIL_ATTACHMENT_BYTES = 5 * 1024 * 1024
 
     @classmethod
     def from_env(cls) -> dict:
@@ -75,7 +82,10 @@ class BaseConfig:
         ).strip()
 
         frontend_url = (os.getenv("FRONTEND_URL") or "http://localhost:5173").strip()
+        backend_base_url = (os.getenv("BACKEND_BASE_URL") or "http://127.0.0.1:5000").strip().rstrip("/")
         cors_origins = _parse_origins(os.getenv("CORS_ALLOWED_ORIGINS", ""), frontend_url)
+        resend_from_email = (os.getenv("REPORT_FROM_EMAIL") or os.getenv("RESEND_FROM_EMAIL") or "").strip()
+        report_storage_dir = (os.getenv("REPORT_STORAGE_DIR") or str(BACKEND_DIR / "storage" / "reports")).strip()
 
         secret_key = (os.getenv("FLASK_SECRET_KEY") or "").strip()
         if not secret_key:
@@ -94,7 +104,14 @@ class BaseConfig:
             "SUPABASE_JWT_SECRET": (os.getenv("SUPABASE_JWT_SECRET") or "").strip(),
             "SUPABASE_SERVICE_ROLE_KEY": (os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip(),
             "FRONTEND_URL": frontend_url,
+            "BACKEND_BASE_URL": backend_base_url,
             "CORS_ALLOWED_ORIGINS": cors_origins,
             "RATELIMIT_STORAGE_URI": (os.getenv("RATELIMIT_STORAGE_URI") or "memory://").strip(),
             "RATELIMIT_HEADERS_ENABLED": True,
+            "RESEND_API_KEY": (os.getenv("RESEND_API_KEY") or "").strip(),
+            "REPORT_FROM_EMAIL": resend_from_email,
+            "REPORT_FROM_NAME": (os.getenv("REPORT_FROM_NAME") or "Fintrace").strip(),
+            "REPORT_STORAGE_DIR": report_storage_dir,
+            "MAX_REPORT_BYTES": int(os.getenv("MAX_REPORT_BYTES", str(15 * 1024 * 1024))),
+            "MAX_EMAIL_ATTACHMENT_BYTES": int(os.getenv("MAX_EMAIL_ATTACHMENT_BYTES", str(5 * 1024 * 1024))),
         }

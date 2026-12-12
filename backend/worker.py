@@ -4,8 +4,15 @@ import sys
 import time
 from app import create_app
 from app.services.recurring_worker_service import process_due_recurring_schedules
+from app.services.report_worker_service import process_due_scheduled_reports
 
 logger = logging.getLogger("fintrace.worker.cli")
+
+
+def run_worker_pass() -> dict:
+    recurring_stats = process_due_recurring_schedules()
+    report_stats = process_due_scheduled_reports()
+    return {"recurring": recurring_stats, "reports": report_stats}
 
 
 def main() -> int:
@@ -26,14 +33,14 @@ def main() -> int:
     app = create_app()
     with app.app_context():
         if args.once:
-            stats = process_due_recurring_schedules()
+            stats = run_worker_pass()
             logger.info("Worker pass summary: %s", stats)
             return 0
 
-        logger.info("Starting Fintrace recurring worker loop (interval=%ss)...", args.interval)
+        logger.info("Starting Fintrace automation worker loop (interval=%ss)...", args.interval)
         while True:
             try:
-                stats = process_due_recurring_schedules()
+                stats = run_worker_pass()
                 logger.info("Worker pass summary: %s", stats)
             except KeyboardInterrupt:
                 logger.info("Worker stopped by user.")

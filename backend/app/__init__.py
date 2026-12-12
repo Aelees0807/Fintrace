@@ -10,6 +10,7 @@ from app.routes.transactions import transactions_bp
 from app.routes.analytics import analytics_bp
 from app.routes.budgets import budgets_bp
 from app.routes.recurring_transactions import recurring_bp
+from app.routes.reports import reports_bp
 
 
 def _configure_logging(app: Flask) -> None:
@@ -40,9 +41,16 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "SUPABASE_JWT_SECRET": "",
                 "SUPABASE_SERVICE_ROLE_KEY": "",
                 "FRONTEND_URL": "http://localhost:5173",
+                "BACKEND_BASE_URL": "http://127.0.0.1:5000",
                 "CORS_ALLOWED_ORIGINS": ["http://localhost:5173"],
                 "RATELIMIT_STORAGE_URI": "memory://",
                 "RATELIMIT_HEADERS_ENABLED": True,
+                "RESEND_API_KEY": "",
+                "REPORT_FROM_EMAIL": "",
+                "REPORT_FROM_NAME": "Fintrace",
+                "REPORT_STORAGE_DIR": "",
+                "MAX_REPORT_BYTES": 15 * 1024 * 1024,
+                "MAX_EMAIL_ATTACHMENT_BYTES": 5 * 1024 * 1024,
             }
         )
         app.config.update(test_config)
@@ -60,6 +68,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(analytics_bp)
     app.register_blueprint(budgets_bp)
     app.register_blueprint(recurring_bp)
+    app.register_blueprint(reports_bp)
 
     @app.after_request
     def apply_security_headers(response):

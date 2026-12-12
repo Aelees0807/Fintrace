@@ -1,14 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { User, Sliders, Mail, Shield, Trash2, KeyRound, Lock } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { User, Sliders, Mail, Shield, Trash2, KeyRound, Lock, ArrowRight } from 'lucide-react';
 import { useFinance } from '../hooks/useFinance';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import {
   CURRENCY_OPTIONS,
   DATE_FORMAT_OPTIONS,
-  REPORT_FORMATS,
-  REPORT_FREQUENCIES,
 } from '../utils/constants';
 import { Badge, Button, Card, Input, PageHeader, Select, UserAvatar } from '../components/common';
 import { DeleteAllExpensesModal } from '../components/security/DeleteAllExpensesModal';
@@ -25,11 +23,9 @@ export function SettingsPage() {
   const {
     user,
     preferences,
-    emailReportSettings,
     transactions,
     updateUserProfile,
     updatePreferences,
-    updateEmailReportSettings,
   } = useFinance();
   const { requestPasswordReset } = useAuth();
   const { addToast } = useToast();
@@ -58,7 +54,6 @@ export function SettingsPage() {
     avatarUrl: user.avatarUrl || '',
   });
   const [prefForm, setPrefForm] = useState(preferences);
-  const [reportForm, setReportForm] = useState(emailReportSettings);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
@@ -108,16 +103,6 @@ export function SettingsPage() {
     } finally {
       setSavingPrefs(false);
     }
-  };
-
-  const handleSaveEmailReports = (e) => {
-    e.preventDefault();
-    updateEmailReportSettings(reportForm);
-    addToast({
-      type: 'success',
-      title: 'Report schedule saved',
-      message: 'Automated email delivery activates via Resend in Phase 8.',
-    });
   };
 
   return (
@@ -240,76 +225,24 @@ export function SettingsPage() {
       {activeTab === 'reports' && (
         <Card
           title="Automated Email Reports"
-          subtitle="Configure recurring financial summaries delivered to your inbox"
-          action={<Badge variant="info">Scheduled Delivery in Phase 8</Badge>}
+          subtitle="Manage weekly, monthly, and yearly Resend deliveries from the Reports workspace"
+          action={<Badge variant="success">Live Resend Integration</Badge>}
         >
-          <form onSubmit={handleSaveEmailReports} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxWidth: 580 }}>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '12px 14px',
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-default)',
-                backgroundColor: 'var(--bg-canvas)',
-                cursor: 'pointer',
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 'var(--text-base)' }}>Enable Automated Email Reports</div>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                  Receive periodic income, expense, and savings digests via Resend
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={reportForm.enabled}
-                onChange={(e) => setReportForm((p) => ({ ...p, enabled: e.target.checked }))}
-                style={{ width: 18, height: 18, accentColor: 'var(--color-primary)' }}
-              />
-            </label>
-
-            <div className="grid-2-col" style={{ gap: 'var(--space-3)' }}>
-              <Select
-                label="Report Frequency"
-                value={reportForm.frequency}
-                onChange={(e) => setReportForm((p) => ({ ...p, frequency: e.target.value }))}
-                options={REPORT_FREQUENCIES}
-                disabled={!reportForm.enabled}
-              />
-              <Select
-                label="Attachment Format"
-                value={reportForm.format}
-                onChange={(e) => setReportForm((p) => ({ ...p, format: e.target.value }))}
-                options={REPORT_FORMATS}
-                disabled={!reportForm.enabled}
-              />
-            </div>
-
-            <div className="grid-2-col" style={{ gap: 'var(--space-3)' }}>
-              <Input
-                label="Preferred Delivery Time"
-                type="time"
-                value={reportForm.preferredTime}
-                onChange={(e) => setReportForm((p) => ({ ...p, preferredTime: e.target.value }))}
-                disabled={!reportForm.enabled}
-              />
-              <Input
-                label="Recipient Email Address"
-                type="email"
-                value={reportForm.email}
-                onChange={(e) => setReportForm((p) => ({ ...p, email: e.target.value }))}
-                disabled={!reportForm.enabled}
-              />
-            </div>
-
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', maxWidth: 580 }}>
+            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              Automated email report schedules support multiple frequencies (weekly, monthly, yearly), custom delivery times
+              and timezones (default <code>Asia/Kolkata</code>), PDF/Excel/CSV attachments via Resend, and delivery history logs.
+            </p>
             <div>
-              <Button type="submit" variant="primary">
-                Save Report Settings
-              </Button>
+              <Link to="/reports?tab=schedules">
+                <Button variant="primary">
+                  <Mail size={15} />
+                  Configure Scheduled Email Reports
+                  <ArrowRight size={15} />
+                </Button>
+              </Link>
             </div>
-          </form>
+          </div>
         </Card>
       )}
 

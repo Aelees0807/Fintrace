@@ -29,3 +29,6 @@ Thumbs.db
 # Project Documentation & Prompts
 docs/
 prompts/
+
+# Generated Report Temp/Cache Storage
+backend/storage/

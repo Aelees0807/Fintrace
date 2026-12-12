@@ -28,7 +28,7 @@ export function buildQueryString(params = {}) {
   return qs ? `?${qs}` : '';
 }
 
-async function getValidAccessToken(forceRefresh = false) {
+export async function getValidAccessToken(forceRefresh = false) {
   if (!supabase) {
     throw new ApiError('Supabase client is not configured.', {
       status: 500,
