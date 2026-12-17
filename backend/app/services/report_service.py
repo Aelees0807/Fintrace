@@ -147,6 +147,21 @@ def generate_report(
 
     _write_private_report_file(user_ctx["id"], created["id"], fmt_info["ext"], file_bytes)
 
+    if not return_bytes:
+        from app.services.notification_service import dispatch_notification_safe
+
+        dispatch_notification_safe(
+            user_ctx,
+            category="reports",
+            priority="informational",
+            event_type="report.generated",
+            title=f"Your {dataset['report_title']} is ready",
+            message=f"{schema.export_format.upper()} report covering {dataset['period_start']} to {dataset['period_end']} generated successfully.",
+            related_entity_type="report",
+            related_entity_id=created["id"],
+            action_url="/reports",
+        )
+
     result = {
         "report": created,
         "preview": {

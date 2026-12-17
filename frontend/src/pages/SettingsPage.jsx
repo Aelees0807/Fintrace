@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import {
   User,
   Sliders,
+  Bell,
   Mail,
   Shield,
   Database,
@@ -28,6 +29,7 @@ import {
 import { formatCurrency } from '../utils/formatters';
 import { Badge, Button, Card, Input, PageHeader, Select, UserAvatar } from '../components/common';
 import { DeleteAllExpensesModal } from '../components/security/DeleteAllExpensesModal';
+import { NotificationPreferences } from '../components/notifications/NotificationPreferences';
 import { securityService } from '../services/securityService';
 import {
   dataManagementService,
@@ -37,6 +39,7 @@ import {
 const TABS = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'preferences', label: 'Preferences', icon: Sliders },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'reports', label: 'Email Reports', icon: Mail },
   { id: 'data', label: 'Data Management', icon: Database },
   { id: 'security', label: 'Security', icon: Shield },
@@ -393,7 +396,10 @@ export function SettingsPage() {
         </Card>
       )}
 
-      {/* 3. EMAIL REPORTS TAB */}
+      {/* 3. NOTIFICATIONS TAB */}
+      {activeTab === 'notifications' && <NotificationPreferences />}
+
+      {/* 4. EMAIL REPORTS TAB */}
       {activeTab === 'reports' && (
         <Card
           title="Automated Email Reports"

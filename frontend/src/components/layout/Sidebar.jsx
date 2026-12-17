@@ -8,6 +8,7 @@ import {
   Repeat,
   BarChart3,
   FileSpreadsheet,
+  Bell,
   Settings,
   TrendingUp,
   X,
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: '/budgets', label: 'Budgets', icon: Target },
   { to: '/analytics', label: 'Analytics', icon: BarChart3 },
   { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

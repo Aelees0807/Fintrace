@@ -252,7 +252,10 @@ def update_budget_alert_preferences(user_ctx: dict[str, Any], enabled: bool) -> 
             "notification_preferences",
             user_ctx["access_token"],
             params={"user_id": f"eq.{user_ctx['id']}"},
-            json_body={"budget_alerts_enabled": bool(enabled)},
+            json_body={
+                "budget_alerts_enabled": bool(enabled),
+                "budget_alerts": bool(enabled),
+            },
         )
     else:
         rest_post(
@@ -261,6 +264,7 @@ def update_budget_alert_preferences(user_ctx: dict[str, Any], enabled: bool) -> 
             json_body={
                 "user_id": user_ctx["id"],
                 "budget_alerts_enabled": bool(enabled),
+                "budget_alerts": bool(enabled),
             },
         )
     return {"budget_alerts_enabled": bool(enabled)}
@@ -363,6 +367,22 @@ def sync_budget_alerts_for_user(user_ctx: dict[str, Any]) -> dict[str, Any]:
                                 "period_start": b["start_date"],
                                 "period_end": b["end_date"],
                             },
+                        )
+                        from app.services.notification_service import dispatch_notification_safe
+
+                        priority = "critical" if threshold_pct >= 100 else "warning"
+                        dispatch_notification_safe(
+                            user_ctx,
+                            category="budgets",
+                            priority=priority,
+                            event_type=f"budget.threshold_{threshold_pct}",
+                            title=title,
+                            message=message,
+                            related_entity_type="budget",
+                            related_entity_id=b["id"],
+                            action_url="/budgets",
+                            idempotency_key=f"budget-alert:{b['id']}:{threshold_pct}:{b['start_date']}:{b['end_date']}",
+                            send_email=True,
                         )
                         created_count += 1
                     except SupabaseRestError as exc:

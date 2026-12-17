@@ -132,13 +132,20 @@ def update_recurring_reminder_preferences(user_ctx: dict[str, Any], enabled: boo
             "notification_preferences",
             user_ctx["access_token"],
             params={"user_id": f"eq.{user_ctx['id']}"},
-            json_body={"recurring_reminders_enabled": bool(enabled)},
+            json_body={
+                "recurring_reminders_enabled": bool(enabled),
+                "recurring_reminders": bool(enabled),
+            },
         )
     else:
         rest_post(
             "notification_preferences",
             user_ctx["access_token"],
-            json_body={"user_id": user_ctx["id"], "recurring_reminders_enabled": bool(enabled)},
+            json_body={
+                "user_id": user_ctx["id"],
+                "recurring_reminders_enabled": bool(enabled),
+                "recurring_reminders": bool(enabled),
+            },
         )
     return {"recurring_reminders_enabled": bool(enabled)}
 
@@ -681,6 +688,20 @@ def confirm_recurring_occurrence(
 
     sync_budget_alerts_safe(user_ctx)
     updated_schedule = get_recurring_transaction_by_id(user_ctx, schedule["id"])
+    from app.services.notification_service import dispatch_notification_safe
+
+    dispatch_notification_safe(
+        user_ctx,
+        category="transactions",
+        priority="success",
+        event_type="recurring.occurrence_generated",
+        title=f"Recurring {schedule['title']} Generated",
+        message=f"Your recurring {schedule['title']} transaction for {target_d.isoformat()} was generated successfully.",
+        related_entity_type="recurring_transaction",
+        related_entity_id=schedule["id"],
+        action_url="/recurring",
+        idempotency_key=f"rec-gen:{schedule['id']}:{target_d.isoformat()}",
+    )
     return {
         "created": True,
         "occurrence_id": result.get("occurrence_id"),
@@ -764,6 +785,21 @@ def skip_recurring_occurrence(
             "next_due_date": next_due_d.isoformat() if next_due_d else None,
             "status": next_status,
         },
+    )
+
+    from app.services.notification_service import dispatch_notification_safe
+
+    dispatch_notification_safe(
+        user_ctx,
+        category="reminders",
+        priority="informational",
+        event_type="recurring.occurrence_skipped",
+        title=f"Recurring {schedule['title']} Skipped",
+        message=f"Scheduled occurrence on {target_d.isoformat()} was skipped as requested.",
+        related_entity_type="recurring_transaction",
+        related_entity_id=schedule["id"],
+        action_url="/recurring",
+        idempotency_key=f"rec-skip:{schedule['id']}:{target_d.isoformat()}",
     )
 
     return {

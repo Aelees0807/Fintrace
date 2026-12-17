@@ -179,6 +179,117 @@ def _build_security_otp_email_html(
 </html>"""
 
 
+def _build_notification_email_content(
+    *,
+    recipient_name: str,
+    title: str,
+    message: str,
+    category: str,
+    priority: str,
+    action_url: str,
+) -> tuple[str, str]:
+    safe_name = html_escape(recipient_name or "there")
+    safe_title = html_escape(title)
+    safe_message = html_escape(message)
+    safe_category = html_escape(category.capitalize())
+    safe_url = html_escape(action_url)
+
+    priority_styles = {
+        "informational": ("#0F766E", "#F0FDFA", "INFO"),
+        "success": ("#15803D", "#F0FDF4", "SUCCESS"),
+        "warning": ("#B45309", "#FFFBEB", "WARNING"),
+        "critical": ("#B91C1C", "#FEF2F2", "CRITICAL"),
+    }
+    accent, tint, badge_label = priority_styles.get(priority, priority_styles["informational"])
+
+    html_body = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /><title>{safe_title}</title></head>
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:'Helvetica Neue',Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:28px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0F172A;padding:20px 24px;color:#FFFFFF;">
+              <div style="font-size:12px;font-weight:700;letter-spacing:1.2px;color:#5EEAD4;">FINTRACE • {safe_category.upper()}</div>
+              <h1 style="margin:6px 0 0 0;font-size:19px;font-weight:700;">{safe_title}</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;">
+              <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:{tint};color:{accent};font-size:11px;font-weight:700;letter-spacing:0.6px;margin-bottom:14px;">
+                {badge_label}
+              </div>
+              <p style="margin:0 0 12px 0;font-size:14px;color:#334155;">Hello {safe_name},</p>
+              <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#1E293B;padding:14px;border-left:4px solid {accent};background:#F8FAFC;border-radius:4px;">
+                {safe_message}
+              </p>
+              <a href="{safe_url}" style="display:inline-block;padding:10px 18px;border-radius:6px;background-color:#0F766E;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:700;">
+                View in Fintrace
+              </a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 24px;background:#F8FAFC;border-top:1px solid #E2E8F0;font-size:11px;color:#64748B;">
+              Fintrace — Follow Every Financial Move. Manage alert channels anytime under Settings &rarr; Notifications.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+    text_body = (
+        f"FINTRACE [{badge_label}] - {category.capitalize()}\n\n"
+        f"Hello {recipient_name or 'there'},\n\n"
+        f"{title}\n"
+        f"{message}\n\n"
+        f"Open in Fintrace: {action_url}\n\n"
+        "Manage your notification preferences under Settings -> Notifications."
+    )
+    return html_body, text_body
+
+
+def send_notification_email(
+    *,
+    recipient_email: str,
+    recipient_name: str,
+    title: str,
+    message: str,
+    category: str = "budgets",
+    priority: str = "informational",
+    action_path: str = "/notifications",
+) -> dict[str, Any]:
+    """Send branded HTML + plain-text notification email via configured Resend provider."""
+    api_key, from_email, from_name = _resend_config()
+    frontend_url = (current_app.config.get("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
+    rel = action_path if str(action_path).startswith("/") else f"/{action_path}"
+    full_url = f"{frontend_url}{rel}"
+
+    html_body, text_body = _build_notification_email_content(
+        recipient_name=recipient_name,
+        title=title,
+        message=message,
+        category=category,
+        priority=priority,
+        action_url=full_url,
+    )
+
+    subject_prefix = "[Action Required]" if priority == "critical" else "[Fintrace Alert]"
+    payload: dict[str, Any] = {
+        "from": f"{from_name} <{from_email}>",
+        "to": [recipient_email],
+        "subject": f"{subject_prefix} {title}",
+        "html": html_body,
+        "text": text_body,
+    }
+    body = _post_resend_email(payload, api_key=api_key)
+    return {"message_id": body.get("id") or ""}
+
+
 def send_security_otp_email(
     *,
     recipient_email: str,

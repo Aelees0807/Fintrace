@@ -229,6 +229,20 @@ def request_otp_challenge(
         ) from exc
 
     logger.info("OTP challenge issued user=%s challenge=%s purpose=%s", user_ctx["id"], challenge_id, purpose)
+    from app.services.notification_service import dispatch_notification_safe
+
+    dispatch_notification_safe(
+        user_ctx,
+        category="security",
+        priority="warning",
+        event_type="security.otp_requested",
+        title="Expense Deletion OTP Requested",
+        message=f"A 6-digit security verification code was dispatched to {mask_email(recipient_email)} to authorize deleting all expenses.",
+        related_entity_type="security",
+        action_url="/settings?tab=data",
+        force_security=True,
+        now_utc=current_utc,
+    )
     return {
         "challenge_id": challenge_id,
         "purpose": purpose,
@@ -361,6 +375,22 @@ def execute_delete_all_expenses(
             user_ctx["id"],
             outcome.get("deleted_expenses_count"),
             outcome.get("preserved_income_count"),
+        )
+        from app.services.notification_service import dispatch_notification_safe
+
+        deleted_cnt = int(outcome.get("deleted_expenses_count") or 0)
+        dispatch_notification_safe(
+            user_ctx,
+            category="security",
+            priority="critical",
+            event_type="security.expenses_deleted",
+            title="All Expense Transactions Deleted",
+            message=f"{deleted_cnt} expense record(s) were permanently erased after OTP verification. Income, budgets, categories, and recurring schedules remain intact.",
+            related_entity_type="security",
+            action_url="/settings?tab=data",
+            idempotency_key=f"exp-del:{challenge_id}",
+            force_security=True,
+            send_email=True,
         )
         return {
             "deleted": True,

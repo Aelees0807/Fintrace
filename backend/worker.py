@@ -3,6 +3,7 @@ import logging
 import sys
 import time
 from app import create_app
+from app.services.notification_worker_service import process_notification_deliveries_and_cleanup
 from app.services.recurring_worker_service import process_due_recurring_schedules
 from app.services.report_worker_service import process_due_scheduled_reports
 
@@ -12,7 +13,8 @@ logger = logging.getLogger("fintrace.worker.cli")
 def run_worker_pass() -> dict:
     recurring_stats = process_due_recurring_schedules()
     report_stats = process_due_scheduled_reports()
-    return {"recurring": recurring_stats, "reports": report_stats}
+    notification_stats = process_notification_deliveries_and_cleanup()
+    return {"recurring": recurring_stats, "reports": report_stats, "notifications": notification_stats}
 
 
 def main() -> int:

@@ -228,7 +228,7 @@ def _collect_user_records(user_ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def generate_json_backup(user_ctx: dict[str, Any]) -> dict[str, Any]:
+def generate_json_backup(user_ctx: dict[str, Any], *, emit_notification: bool = True) -> dict[str, Any]:
     """Generate a complete, secret-free JSON backup of the authenticated user's records."""
     records = _collect_user_records(user_ctx)
     txns = records["transactions"]
@@ -236,7 +236,7 @@ def generate_json_backup(user_ctx: dict[str, Any]) -> dict[str, Any]:
     expense_count = sum(1 for t in txns if t["transaction_type"] == "expense")
     custom_cat_count = sum(1 for c in records["categories"] if not c.get("is_default"))
 
-    return {
+    backup_payload = {
         "backup_version": BACKUP_VERSION,
         "schema_version": SCHEMA_VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(),
@@ -263,6 +263,20 @@ def generate_json_backup(user_ctx: dict[str, Any]) -> dict[str, Any]:
             "report_preferences": records["report_preferences"],
         },
     }
+    if emit_notification:
+        from app.services.notification_service import dispatch_notification_safe
+
+        dispatch_notification_safe(
+            user_ctx,
+            category="security",
+            priority="informational",
+            event_type="security.backup_generated",
+            title="Financial JSON Backup Created",
+            message=f"Generated portable backup containing {len(txns)} transaction(s), {len(records['budgets'])} budget(s), and {len(records['recurring_transactions'])} recurring schedule(s).",
+            related_entity_type="backup",
+            action_url="/settings?tab=data",
+        )
+    return backup_payload
 
 
 def export_personal_data(user_ctx: dict[str, Any], export_format: str) -> tuple[bytes, str, str]:
@@ -274,7 +288,7 @@ def export_personal_data(user_ctx: dict[str, Any], export_format: str) -> tuple[
     today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     if fmt == "json":
-        payload = generate_json_backup(user_ctx)
+        payload = generate_json_backup(user_ctx, emit_notification=False)
         raw = json.dumps(payload, indent=2).encode("utf-8")
         return raw, f"fintrace-personal-data-{today_str}.json", "application/json; charset=utf-8"
 
@@ -1030,6 +1044,22 @@ def execute_backup_restore(
         },
     )
     logger.info("Backup restored user=%s result=%s", user_ctx["id"], result)
+    from app.services.notification_service import dispatch_notification_safe
+
+    inserted_counts = (result or {}).get("inserted") or {}
+    txn_added = inserted_counts.get("transactions", 0)
+    dispatch_notification_safe(
+        user_ctx,
+        category="security",
+        priority="success",
+        event_type="security.backup_restored",
+        title="Financial Backup Restored",
+        message=f"Transactional backup import completed ({txn_added} transaction(s) restored cleanly).",
+        related_entity_type="backup",
+        action_url="/settings?tab=data",
+        force_security=True,
+        send_email=True,
+    )
     return {
         "restored": True,
         "conflict_mode": conflict_mode,

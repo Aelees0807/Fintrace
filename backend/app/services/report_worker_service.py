@@ -260,6 +260,21 @@ def process_due_scheduled_reports(*, now_utc: datetime | None = None) -> dict[st
                     "next_run_at": next_utc.isoformat(),
                 },
             )
+            from app.services.notification_service import dispatch_notification_safe
+
+            dispatch_notification_safe(
+                {"id": sched["user_id"], "access_token": service_token},
+                category="reports",
+                priority="success",
+                event_type="report.scheduled_sent",
+                title=f"Scheduled {report_type.title()} Report Sent",
+                message=f"Your scheduled {export_format.upper()} financial report for {p_start.isoformat()} to {p_end.isoformat()} was delivered to {sched['recipient_email']}.",
+                related_entity_type="report",
+                related_entity_id=res["report_rec"]["id"],
+                action_url="/reports",
+                idempotency_key=f"report-sent:{log_row['id']}",
+                now_utc=current_utc,
+            )
             stats["sent_count"] += 1
         except Exception as exc:
             stats["failed_count"] += 1
@@ -274,6 +289,20 @@ def process_due_scheduled_reports(*, now_utc: datetime | None = None) -> dict[st
                     "error_message": str(exc)[:500],
                     "next_retry_at": (current_utc + timedelta(minutes=2)).isoformat(),
                 },
+            )
+            from app.services.notification_service import dispatch_notification_safe
+
+            dispatch_notification_safe(
+                {"id": sched["user_id"], "access_token": service_token},
+                category="reports",
+                priority="warning",
+                event_type="report.delivery_failed",
+                title=f"Scheduled {report_type.title()} Report Delivery Failed",
+                message=f"Scheduled report delivery to {sched['recipient_email']} encountered an error and will retry automatically.",
+                action_url="/reports?tab=history",
+                idempotency_key=f"report-fail:{log_row['id']}",
+                send_email=True,
+                now_utc=current_utc,
             )
             # Advance next_run_at cleanly so future cycles don't stack on top of this failed occurrence retry
             rest_patch(

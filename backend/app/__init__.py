@@ -13,6 +13,7 @@ from app.routes.recurring_transactions import recurring_bp
 from app.routes.reports import reports_bp
 from app.routes.security import security_bp
 from app.routes.data_management import data_management_bp
+from app.routes.notifications import notifications_bp
 
 
 def _configure_logging(app: Flask) -> None:
@@ -73,6 +74,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(reports_bp)
     app.register_blueprint(security_bp)
     app.register_blueprint(data_management_bp)
+    app.register_blueprint(notifications_bp)
 
     @app.after_request
     def apply_security_headers(response):

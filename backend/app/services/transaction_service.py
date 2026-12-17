@@ -240,9 +240,23 @@ def create_transaction(user_ctx: dict[str, Any], schema: TransactionCreateSchema
 
     created = rest_post("transactions", user_ctx["access_token"], json_body=insert_payload)
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
-    return get_transaction_by_id(user_ctx, created[0]["id"])
+    created_item = get_transaction_by_id(user_ctx, created[0]["id"])
+    kind_label = "Income" if schema.transaction_type == "income" else "Expense"
+    dispatch_notification_safe(
+        user_ctx,
+        category="transactions",
+        priority="success",
+        event_type=f"transaction.{schema.transaction_type}_added",
+        title=f"{kind_label} Recorded: {schema.title}",
+        message=f"₹{schema.amount} recorded under {created_item.get('category', {}).get('name', 'Category')} on {schema.transaction_date.isoformat()}.",
+        related_entity_type="transaction",
+        related_entity_id=created_item["id"],
+        action_url="/transactions",
+    )
+    return created_item
 
 
 def update_transaction(
@@ -298,9 +312,23 @@ def update_transaction(
         raise SupabaseRestError("NOT_FOUND", "Transaction not found.", 404)
 
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
-    return get_transaction_by_id(user_ctx, transaction_id)
+    updated_item = get_transaction_by_id(user_ctx, transaction_id)
+    dispatch_notification_safe(
+        user_ctx,
+        category="transactions",
+        priority="informational",
+        event_type="transaction.updated",
+        title=f"Transaction Updated: {updated_item['title']}",
+        message=f"Updated amount ₹{updated_item['amount']} ({updated_item['transaction_type']}) for {updated_item['transaction_date']}.",
+        related_entity_type="transaction",
+        related_entity_id=transaction_id,
+        action_url="/transactions",
+        is_optional_activity=True,
+    )
+    return updated_item
 
 
 def delete_transaction(user_ctx: dict[str, Any], transaction_id: str) -> dict[str, Any]:
@@ -312,6 +340,19 @@ def delete_transaction(user_ctx: dict[str, Any], transaction_id: str) -> dict[st
     if not deleted:
         raise SupabaseRestError("NOT_FOUND", "Transaction not found.", 404)
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
+    dispatch_notification_safe(
+        user_ctx,
+        category="transactions",
+        priority="informational",
+        event_type="transaction.deleted",
+        title="Transaction Deleted",
+        message="A transaction was removed from your ledger and analytics were updated.",
+        related_entity_type="transaction",
+        related_entity_id=transaction_id,
+        action_url="/transactions",
+        is_optional_activity=True,
+    )
     return {"deleted_id": transaction_id}

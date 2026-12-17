@@ -242,6 +242,21 @@ def process_due_recurring_schedules(
                         break
                     stats["generated_count"] += 1
                     affected_users.add(sched["user_id"])
+                    from app.services.notification_service import dispatch_notification_safe
+
+                    dispatch_notification_safe(
+                        {"id": sched["user_id"], "access_token": service_token},
+                        category="transactions",
+                        priority="success",
+                        event_type="recurring.occurrence_generated",
+                        title=f"Recurring {sched['title']} Generated",
+                        message=f"Your recurring {sched['title']} transaction was generated successfully for {cur_due.isoformat()}.",
+                        related_entity_type="recurring_transaction",
+                        related_entity_id=sched["id"],
+                        action_url="/recurring",
+                        idempotency_key=f"rec-gen:{sched['id']}:{cur_due.isoformat()}",
+                        now_utc=current_utc,
+                    )
                     if next_status == "completed":
                         stats["completed_count"] += 1
                         break
@@ -262,52 +277,113 @@ def process_due_recurring_schedules(
                         error_message=str(exc),
                         now_utc=current_utc,
                     )
+                    from app.services.notification_service import dispatch_notification_safe
+
+                    dispatch_notification_safe(
+                        {"id": sched["user_id"], "access_token": service_token},
+                        category="reminders",
+                        priority="critical",
+                        event_type="recurring.generation_failed",
+                        title=f"Recurring Generation Failed: {sched['title']}",
+                        message=f"Automatic generation for {sched['title']} on {cur_due.isoformat()} failed and will retry automatically.",
+                        related_entity_type="recurring_transaction",
+                        related_entity_id=sched["id"],
+                        action_url="/recurring",
+                        idempotency_key=f"rec-fail:{sched['id']}:{cur_due.isoformat()}",
+                        send_email=True,
+                        now_utc=current_utc,
+                    )
                     break
 
-        # 3. Sync reminders for active schedules with reminder_days_before
-        if cur_due is not None and sched.get("reminder_days_before") is not None:
-            days_before = int(sched["reminder_days_before"])
-            trigger_start = cur_due - timedelta(days=days_before)
-            if trigger_start <= today_local <= cur_due:
-                pref_rows, _ = rest_get(
-                    "notification_preferences",
-                    service_token,
-                    params=[
-                        ("user_id", f"eq.{sched['user_id']}"),
-                        ("select", "recurring_reminders_enabled"),
-                    ],
-                )
-                enabled = bool(pref_rows[0].get("recurring_reminders_enabled", True)) if pref_rows else True
-                if enabled:
-                    existing_rem, _ = rest_get(
-                        "recurring_reminders",
-                        service_token,
-                        params=[
-                            ("recurring_transaction_id", f"eq.{sched['id']}"),
-                            ("scheduled_date", f"eq.{cur_due.isoformat()}"),
-                            ("days_before", f"eq.{days_before}"),
-                            ("select", "id"),
-                        ],
-                    )
-                    if not existing_rem:
+        # 3. Sync reminders for active schedules across user & schedule reminder timings
+        if cur_due is not None:
+            from app.services.notification_service import dispatch_notification_safe, resolve_user_tz
+
+            pref_rows, _ = rest_get(
+                "notification_preferences",
+                service_token,
+                params=[
+                    ("user_id", f"eq.{sched['user_id']}"),
+                    ("select", "recurring_reminders_enabled,recurring_reminders,reminder_days_before,timezone"),
+                ],
+            )
+            pref_row = pref_rows[0] if pref_rows else {}
+            enabled = bool(pref_row.get("recurring_reminders", pref_row.get("recurring_reminders_enabled", True)))
+            user_tz = pref_row.get("timezone") or sched.get("timezone") or "Asia/Kolkata"
+            user_today_local = (
+                current_utc.astimezone(resolve_user_tz(user_tz)).date()
+                if now_utc is not None
+                else _today_in_tz(user_tz)
+            )
+
+            candidate_days: list[int] = []
+            if sched.get("reminder_days_before") is not None:
+                candidate_days.append(int(sched["reminder_days_before"]))
+            else:
+                for d in pref_row.get("reminder_days_before") or []:
+                    if int(d) in (0, 1, 3, 7) and int(d) not in candidate_days:
+                        candidate_days.append(int(d))
+
+            if enabled:
+                for days_before in candidate_days:
+                    trigger_start = cur_due - timedelta(days=days_before)
+                    if trigger_start <= user_today_local <= cur_due:
+                        existing_rem, _ = rest_get(
+                            "recurring_reminders",
+                            service_token,
+                            params=[
+                                ("recurring_transaction_id", f"eq.{sched['id']}"),
+                                ("scheduled_date", f"eq.{cur_due.isoformat()}"),
+                                ("days_before", f"eq.{days_before}"),
+                                ("select", "id"),
+                            ],
+                        )
                         title, msg = _build_reminder_copy(sched, cur_due, days_before)
-                        try:
-                            rest_post(
-                                "recurring_reminders",
-                                service_token,
-                                json_body={
-                                    "user_id": sched["user_id"],
-                                    "recurring_transaction_id": sched["id"],
-                                    "scheduled_date": cur_due.isoformat(),
-                                    "days_before": days_before,
-                                    "title": title,
-                                    "message": msg,
-                                },
+                        if not existing_rem:
+                            try:
+                                rest_post(
+                                    "recurring_reminders",
+                                    service_token,
+                                    json_body={
+                                        "user_id": sched["user_id"],
+                                        "recurring_transaction_id": sched["id"],
+                                        "scheduled_date": cur_due.isoformat(),
+                                        "days_before": days_before,
+                                        "title": title,
+                                        "message": msg,
+                                    },
+                                )
+                                stats["reminders_created"] += 1
+                            except SupabaseRestError as exc:
+                                if exc.status_code != 409:
+                                    raise
+
+                        from app.services.notification_service import dispatch_notification_safe
+
+                        priority = "warning" if days_before == 0 else "informational"
+                        ev_type = (
+                            "recurring.due_today"
+                            if days_before == 0
+                            else (
+                                "recurring.upcoming_income"
+                                if sched.get("transaction_type") == "income"
+                                else "recurring.upcoming_payment"
                             )
-                            stats["reminders_created"] += 1
-                        except SupabaseRestError as exc:
-                            if exc.status_code != 409:
-                                raise
+                        )
+                        dispatch_notification_safe(
+                            {"id": sched["user_id"], "access_token": service_token},
+                            category="reminders",
+                            priority=priority,
+                            event_type=ev_type,
+                            title=title,
+                            message=msg,
+                            related_entity_type="recurring_transaction",
+                            related_entity_id=sched["id"],
+                            action_url="/recurring",
+                            idempotency_key=f"recurring-rem:{sched['id']}:{cur_due.isoformat()}:{days_before}",
+                            send_email=True,
+                            now_utc=current_utc,
+                        )
 
     # 4. Sync Phase 6 budget alerts for users who received new generated transactions
     for uid in affected_users:

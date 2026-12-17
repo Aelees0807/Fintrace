@@ -1,12 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  INITIAL_MOCK_EMAIL_REPORTS,
-  INITIAL_MOCK_PREFERENCES,
-} from '../data/user';
+import { DEFAULT_UI_PREFERENCES } from '../data/user';
 import { categoryService } from '../services/categoryService';
 import { transactionService } from '../services/transactionService';
 import { budgetService } from '../services/budgetService';
 import { recurringTransactionService } from '../services/recurringTransactionService';
+import { notificationService } from '../services/notificationService';
+import { notificationPreferenceService } from '../services/notificationPreferenceService';
 import { useAuth } from './AuthContext';
 
 const FinanceContext = createContext(null);
@@ -48,11 +47,16 @@ export function FinanceProvider({ children }) {
     const savedTheme =
       typeof window !== 'undefined' ? window.localStorage.getItem('fintrace_theme') : null;
     return {
-      ...INITIAL_MOCK_PREFERENCES,
+      ...DEFAULT_UI_PREFERENCES,
       theme: savedTheme === 'dark' ? 'dark' : 'light',
     };
   });
-  const [emailReportSettings, setEmailReportSettings] = useState(INITIAL_MOCK_EMAIL_REPORTS);
+  const [notifications, setNotifications] = useState([]);
+  const [totalUnreadNotifications, setTotalUnreadNotifications] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState('IDLE');
+  const [notificationPrefs, setNotificationPrefs] = useState(null);
+
   const [budgetAlerts, setBudgetAlerts] = useState([]);
   const [unreadAlertCount, setUnreadAlertCount] = useState(0);
   const [budgetAlertsEnabled, setBudgetAlertsEnabled] = useState(true);
@@ -69,9 +73,6 @@ export function FinanceProvider({ children }) {
         currency: profile.currency || prev.currency,
         dateFormat: profile.date_format || prev.dateFormat,
       }));
-      if (profile.email) {
-        setEmailReportSettings((prev) => ({ ...prev, email: profile.email }));
-      }
     }
   }, [profile]);
 
@@ -156,13 +157,48 @@ export function FinanceProvider({ children }) {
     }
   }, [isAuthenticated, isEmailVerified]);
 
-  // Fetch real categories, recent transactions, budget alerts & reminders on login; clear on logout
+  const refreshNotifications = useCallback(async () => {
+    if (!isAuthenticated || !isEmailVerified) {
+      setNotifications([]);
+      setTotalUnreadNotifications(0);
+      return [];
+    }
+    setNotificationsLoading(true);
+    try {
+      const res = await notificationService.list({ page: 1, perPage: 25 });
+      setNotifications(res.notifications || []);
+      setTotalUnreadNotifications(res.unreadCount ?? 0);
+      return res.notifications || [];
+    } catch {
+      return [];
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, [isAuthenticated, isEmailVerified]);
+
+  const refreshNotificationPreferences = useCallback(async () => {
+    if (!isAuthenticated || !isEmailVerified) {
+      setNotificationPrefs(null);
+      return null;
+    }
+    try {
+      const prefs = await notificationPreferenceService.get();
+      setNotificationPrefs(prefs);
+      return prefs;
+    } catch {
+      return null;
+    }
+  }, [isAuthenticated, isEmailVerified]);
+
+  // Fetch real categories, transactions, alerts, reminders & centralized notifications on login; clear on logout
   useEffect(() => {
     if (isAuthenticated && isEmailVerified) {
       refreshCategories();
       refreshRecentTransactions();
       refreshBudgetAlerts();
       refreshRecurringReminders();
+      refreshNotifications();
+      refreshNotificationPreferences();
     } else {
       setCategories([]);
       setCategoriesError(null);
@@ -173,6 +209,10 @@ export function FinanceProvider({ children }) {
       setUnreadAlertCount(0);
       setRecurringReminders([]);
       setUnreadReminderCount(0);
+      setNotifications([]);
+      setTotalUnreadNotifications(0);
+      setNotificationPrefs(null);
+      setRealtimeStatus('IDLE');
     }
   }, [
     isAuthenticated,
@@ -181,7 +221,70 @@ export function FinanceProvider({ children }) {
     refreshRecentTransactions,
     refreshBudgetAlerts,
     refreshRecurringReminders,
+    refreshNotifications,
+    refreshNotificationPreferences,
   ]);
+
+  // Supabase Realtime subscription scoped to authenticated user + safe logout cleanup
+  useEffect(() => {
+    const uid = authUser?.id;
+    if (!isAuthenticated || !isEmailVerified || !uid) {
+      setRealtimeStatus('IDLE');
+      return undefined;
+    }
+
+    const unsubscribe = notificationService.subscribeToUserNotifications({
+      userId: uid,
+      onStatusChange: (status) => {
+        setRealtimeStatus(status);
+      },
+      onInsert: (row) => {
+        setNotifications((prev) => {
+          if (prev.some((item) => item.id === row.id)) return prev;
+          return [row, ...prev].slice(0, 25);
+        });
+        if (!row.is_read) {
+          setTotalUnreadNotifications((c) => c + 1);
+        }
+      },
+      onUpdate: (nextRow) => {
+        setNotifications((prev) => {
+          const prevItem = prev.find((item) => item.id === nextRow.id);
+          if (prevItem && !prevItem.is_read && nextRow.is_read) {
+            setTotalUnreadNotifications((c) => Math.max(0, c - 1));
+          } else if (prevItem && prevItem.is_read && !nextRow.is_read) {
+            setTotalUnreadNotifications((c) => c + 1);
+          }
+          return prev.map((item) => (item.id === nextRow.id ? { ...item, ...nextRow } : item));
+        });
+      },
+      onDelete: (oldRow) => {
+        setNotifications((prev) => {
+          const target = prev.find((item) => item.id === oldRow.id);
+          if (target && !target.is_read) {
+            setTotalUnreadNotifications((c) => Math.max(0, c - 1));
+          }
+          return prev.filter((item) => item.id !== oldRow.id);
+        });
+      },
+    });
+
+    return () => {
+      unsubscribe?.();
+      setRealtimeStatus('IDLE');
+    };
+  }, [authUser?.id, isAuthenticated, isEmailVerified]);
+
+  // Efficient polling fallback whenever Realtime is not SUBSCRIBED (e.g. network drop or disabled)
+  useEffect(() => {
+    if (!isAuthenticated || !isEmailVerified || realtimeStatus === 'SUBSCRIBED') {
+      return undefined;
+    }
+    const timer = window.setInterval(() => {
+      refreshNotifications();
+    }, 45000);
+    return () => window.clearInterval(timer);
+  }, [isAuthenticated, isEmailVerified, realtimeStatus, refreshNotifications]);
 
   // Apply light/dark theme attribute on document root (light is default)
   useEffect(() => {
@@ -229,8 +332,15 @@ export function FinanceProvider({ children }) {
       refreshCategories(),
       refreshBudgetAlerts(),
       refreshRecurringReminders(),
+      refreshNotifications(),
     ]);
-  }, [refreshRecentTransactions, refreshCategories, refreshBudgetAlerts, refreshRecurringReminders]);
+  }, [
+    refreshRecentTransactions,
+    refreshCategories,
+    refreshBudgetAlerts,
+    refreshRecurringReminders,
+    refreshNotifications,
+  ]);
 
   const addTransaction = useCallback(
     async (payload) => {
@@ -325,49 +435,99 @@ export function FinanceProvider({ children }) {
     }));
   }, []);
 
-  const updateEmailReportSettings = useCallback((updates) => {
-    setEmailReportSettings((prev) => ({ ...prev, ...updates }));
-  }, []);
-
   const markNotificationRead = useCallback(
-    async (id, kind = 'budget') => {
-      if (kind === 'recurring') {
-        try {
-          await recurringTransactionService.markReminderRead(id);
-          await refreshRecurringReminders();
-        } catch {
-          setRecurringReminders((prev) => prev.map((r) => (r.id === id ? { ...r, is_read: true } : r)));
-        }
-        return;
+    async (id) => {
+      let wasUnread = false;
+      setNotifications((prev) =>
+        prev.map((n) => {
+          if (n.id === id) {
+            wasUnread = !n.is_read;
+            return { ...n, is_read: true };
+          }
+          return n;
+        })
+      );
+      if (wasUnread) {
+        setTotalUnreadNotifications((c) => Math.max(0, c - 1));
       }
       try {
-        await budgetService.markAlertRead(id);
-        await refreshBudgetAlerts();
+        await notificationService.markRead(id);
       } catch {
-        setBudgetAlerts((prev) =>
-          prev.map((a) => (a.id === id ? { ...a, is_read: true } : a))
-        );
+        await refreshNotifications();
       }
     },
-    [refreshBudgetAlerts, refreshRecurringReminders]
+    [refreshNotifications]
   );
 
   const markAllNotificationsRead = useCallback(async () => {
-    await Promise.allSettled([
-      budgetService.markAllAlertsRead(),
-      recurringTransactionService.markAllRemindersRead(),
-    ]);
-    await Promise.all([refreshBudgetAlerts(), refreshRecurringReminders()]);
-  }, [refreshBudgetAlerts, refreshRecurringReminders]);
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setTotalUnreadNotifications(0);
+    try {
+      await notificationService.markAllRead();
+      await Promise.allSettled([
+        budgetService.markAllAlertsRead(),
+        recurringTransactionService.markAllRemindersRead(),
+      ]);
+      await Promise.all([refreshBudgetAlerts(), refreshRecurringReminders()]);
+    } catch {
+      await refreshNotifications();
+    }
+  }, [refreshNotifications, refreshBudgetAlerts, refreshRecurringReminders]);
+
+  const deleteNotification = useCallback(
+    async (id) => {
+      let wasUnread = false;
+      setNotifications((prev) => {
+        const target = prev.find((n) => n.id === id);
+        if (target && !target.is_read) wasUnread = true;
+        return prev.filter((n) => n.id !== id);
+      });
+      if (wasUnread) {
+        setTotalUnreadNotifications((c) => Math.max(0, c - 1));
+      }
+      try {
+        await notificationService.remove(id);
+      } catch {
+        await refreshNotifications();
+      }
+    },
+    [refreshNotifications]
+  );
+
+  const clearReadNotifications = useCallback(async () => {
+    const res = await notificationService.clearRead();
+    await refreshNotifications();
+    return res;
+  }, [refreshNotifications]);
+
+  const updateNotificationPreferences = useCallback(
+    async (payload) => {
+      const updated = await notificationPreferenceService.update(payload);
+      setNotificationPrefs(updated);
+      setBudgetAlertsEnabled(Boolean(updated.budget_alerts));
+      setRecurringRemindersEnabled(Boolean(updated.recurring_reminders));
+      return updated;
+    },
+    []
+  );
+
+  const sendTestNotification = useCallback(
+    async (channel = 'both', category = 'budgets') => {
+      const res = await notificationPreferenceService.sendTest(channel, category);
+      await refreshNotifications();
+      return res;
+    },
+    [refreshNotifications]
+  );
 
   const toggleBudgetAlerts = useCallback(
     async (nextEnabled) => {
       const res = await budgetService.updateAlertPreferences(nextEnabled);
       setBudgetAlertsEnabled(Boolean(res.budget_alerts_enabled));
-      await refreshBudgetAlerts();
+      await Promise.all([refreshBudgetAlerts(), refreshNotificationPreferences()]);
       return res;
     },
-    [refreshBudgetAlerts]
+    [refreshBudgetAlerts, refreshNotificationPreferences]
   );
 
   const markRecurringReminderRead = useCallback(
@@ -387,37 +547,11 @@ export function FinanceProvider({ children }) {
     async (nextEnabled) => {
       const res = await recurringTransactionService.updateReminderPreferences(nextEnabled);
       setRecurringRemindersEnabled(Boolean(res.recurring_reminders_enabled));
-      await refreshRecurringReminders();
+      await Promise.all([refreshRecurringReminders(), refreshNotificationPreferences()]);
       return res;
     },
-    [refreshRecurringReminders]
+    [refreshRecurringReminders, refreshNotificationPreferences]
   );
-
-  const notifications = useMemo(() => {
-    const budgetItems = budgetAlerts.map((a) => ({
-      id: a.id,
-      kind: 'budget',
-      route: '/budgets',
-      title: a.title,
-      message: a.message,
-      read: Boolean(a.is_read),
-      level: a.alert_level,
-      time: a.created_at ? a.created_at.slice(0, 10) : '',
-    }));
-    const reminderItems = recurringReminders.map((r) => ({
-      id: r.id,
-      kind: 'recurring',
-      route: '/recurring',
-      title: r.title,
-      message: r.message,
-      read: Boolean(r.is_read),
-      level: 'info',
-      time: r.scheduled_date || '',
-    }));
-    return [...reminderItems, ...budgetItems];
-  }, [budgetAlerts, recurringReminders]);
-
-  const totalUnreadNotifications = unreadAlertCount + unreadReminderCount;
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
@@ -435,9 +569,11 @@ export function FinanceProvider({ children }) {
       dataVersion,
       user,
       preferences,
-      emailReportSettings,
       notifications,
       totalUnreadNotifications,
+      notificationsLoading,
+      realtimeStatus,
+      notificationPrefs,
       budgetAlerts,
       unreadAlertCount,
       budgetAlertsEnabled,
@@ -452,6 +588,8 @@ export function FinanceProvider({ children }) {
       refreshRecentTransactions,
       refreshBudgetAlerts,
       refreshRecurringReminders,
+      refreshNotifications,
+      refreshNotificationPreferences,
       bumpDataVersionAndRefresh,
       addTransaction,
       updateTransaction,
@@ -462,9 +600,12 @@ export function FinanceProvider({ children }) {
       updateUserProfile,
       updatePreferences,
       toggleTheme,
-      updateEmailReportSettings,
       markNotificationRead,
       markAllNotificationsRead,
+      deleteNotification,
+      clearReadNotifications,
+      updateNotificationPreferences,
+      sendTestNotification,
       toggleBudgetAlerts,
       markRecurringReminderRead,
       markAllRecurringRemindersRead,
@@ -482,9 +623,11 @@ export function FinanceProvider({ children }) {
       dataVersion,
       user,
       preferences,
-      emailReportSettings,
       notifications,
       totalUnreadNotifications,
+      notificationsLoading,
+      realtimeStatus,
+      notificationPrefs,
       budgetAlerts,
       unreadAlertCount,
       budgetAlertsEnabled,
@@ -499,6 +642,8 @@ export function FinanceProvider({ children }) {
       refreshRecentTransactions,
       refreshBudgetAlerts,
       refreshRecurringReminders,
+      refreshNotifications,
+      refreshNotificationPreferences,
       bumpDataVersionAndRefresh,
       addTransaction,
       updateTransaction,
@@ -509,9 +654,12 @@ export function FinanceProvider({ children }) {
       updateUserProfile,
       updatePreferences,
       toggleTheme,
-      updateEmailReportSettings,
       markNotificationRead,
       markAllNotificationsRead,
+      deleteNotification,
+      clearReadNotifications,
+      updateNotificationPreferences,
+      sendTestNotification,
       toggleBudgetAlerts,
       markRecurringReminderRead,
       markAllRecurringRemindersRead,
