@@ -2,7 +2,9 @@ from flask import Blueprint, g, request
 from pydantic import ValidationError
 from app.extensions import limiter
 from app.middleware.authentication import require_auth
+from app.schemas.security import DeleteAllExpensesSchema
 from app.schemas.transaction import TransactionCreateSchema, TransactionUpdateSchema
+from app.services.security_service import execute_delete_all_expenses
 from app.services.transaction_service import (
     create_transaction,
     delete_transaction,
@@ -100,6 +102,34 @@ def patch_transaction(transaction_id):
 def remove_transaction(transaction_id):
     try:
         result = delete_transaction(g.current_user, str(transaction_id))
+        return success_response(data=result)
+    except SupabaseRestError as exc:
+        return error_response(exc.code, exc.message, exc.status_code, exc.details)
+
+
+@transactions_bp.post("/api/transactions/delete-all-expenses")
+@require_auth
+@limiter.limit("5 per minute")
+def post_delete_all_expenses():
+    payload = request.get_json(silent=True)
+    if payload is None or not isinstance(payload, dict):
+        return error_response("INVALID_JSON", "Request body must be a valid JSON object.", 400)
+
+    try:
+        validated = DeleteAllExpensesSchema.model_validate(payload)
+    except ValidationError as exc:
+        return error_response(
+            "VALIDATION_ERROR",
+            "A valid server-issued authorization_id is required.",
+            400,
+            details=_format_pydantic_errors(exc),
+        )
+
+    try:
+        result = execute_delete_all_expenses(
+            g.current_user,
+            authorization_id=validated.authorization_id,
+        )
         return success_response(data=result)
     except SupabaseRestError as exc:
         return error_response(exc.code, exc.message, exc.status_code, exc.details)

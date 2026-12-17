@@ -56,6 +56,13 @@ class BaseConfig:
     REPORT_STORAGE_DIR = str(BACKEND_DIR / "storage" / "reports")
     MAX_REPORT_BYTES = 15 * 1024 * 1024
     MAX_EMAIL_ATTACHMENT_BYTES = 5 * 1024 * 1024
+    OTP_HASH_SECRET = ""
+    OTP_EXPIRY_SECONDS = 300
+    OTP_RESEND_COOLDOWN_SECONDS = 60
+    OTP_MAX_ATTEMPTS = 5
+    OTP_MAX_RESENDS = 3
+    OTP_AUTH_TTL_SECONDS = 300
+    MAX_BACKUP_BYTES = 5 * 1024 * 1024
 
     @classmethod
     def from_env(cls) -> dict:
@@ -114,4 +121,11 @@ class BaseConfig:
             "REPORT_STORAGE_DIR": report_storage_dir,
             "MAX_REPORT_BYTES": int(os.getenv("MAX_REPORT_BYTES", str(15 * 1024 * 1024))),
             "MAX_EMAIL_ATTACHMENT_BYTES": int(os.getenv("MAX_EMAIL_ATTACHMENT_BYTES", str(5 * 1024 * 1024))),
+            "OTP_HASH_SECRET": (os.getenv("OTP_HASH_SECRET") or secret_key).strip(),
+            "OTP_EXPIRY_SECONDS": int(os.getenv("OTP_EXPIRY_SECONDS", "300")),
+            "OTP_RESEND_COOLDOWN_SECONDS": int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60")),
+            "OTP_MAX_ATTEMPTS": int(os.getenv("OTP_MAX_ATTEMPTS", "5")),
+            "OTP_MAX_RESENDS": int(os.getenv("OTP_MAX_RESENDS", "3")),
+            "OTP_AUTH_TTL_SECONDS": int(os.getenv("OTP_AUTH_TTL_SECONDS", "300")),
+            "MAX_BACKUP_BYTES": int(os.getenv("MAX_BACKUP_BYTES", str(5 * 1024 * 1024))),
         }

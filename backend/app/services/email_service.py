@@ -88,6 +88,123 @@ def _build_report_email_html(
 </html>"""
 
 
+def _resend_config() -> tuple[str, str, str]:
+    api_key = (current_app.config.get("RESEND_API_KEY") or "").strip()
+    from_email = (current_app.config.get("REPORT_FROM_EMAIL") or "").strip()
+    from_name = (current_app.config.get("REPORT_FROM_NAME") or "Fintrace").strip()
+    if not api_key or not from_email:
+        raise SupabaseRestError(
+            "EMAIL_NOT_CONFIGURED",
+            "Resend email delivery is not configured (set RESEND_API_KEY and REPORT_FROM_EMAIL in backend .env).",
+            503,
+        )
+    return api_key, from_email, from_name
+
+
+def _post_resend_email(payload: dict[str, Any], *, api_key: str) -> dict[str, Any]:
+    """Send an email via Resend HTTP API without logging payload secrets or OTPs."""
+    try:
+        resp = httpx.post(
+            RESEND_ENDPOINT,
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=15.0,
+        )
+    except httpx.RequestError as exc:
+        logger.error("Network error sending Resend email: %s", type(exc).__name__)
+        raise SupabaseRestError("EMAIL_DELIVERY_FAILED", "Unable to reach Resend email service.", 502) from exc
+
+    if resp.status_code not in (200, 201, 202):
+        logger.warning("Resend API returned status=%s", resp.status_code)
+        raise SupabaseRestError("EMAIL_DELIVERY_FAILED", "Email delivery rejected by Resend provider.", 502)
+
+    return resp.json() if resp.content else {}
+
+
+def _build_security_otp_email_html(
+    *,
+    recipient_name: str,
+    otp_code: str,
+    expires_minutes: int,
+    operation_label: str,
+) -> str:
+    safe_name = html_escape(recipient_name or "there")
+    safe_operation = html_escape(operation_label)
+    safe_otp = html_escape(otp_code)
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /><title>Fintrace Security Verification</title></head>
+<body style="margin:0;padding:0;background-color:#F8FAFC;font-family:'Helvetica Neue',Arial,sans-serif;color:#0F172A;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="padding:28px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0F172A;padding:20px 24px;color:#FFFFFF;">
+              <div style="font-size:12px;font-weight:700;letter-spacing:1.2px;color:#5EEAD4;">FINTRACE</div>
+              <h1 style="margin:4px 0 0 0;font-size:20px;font-weight:700;">Security Verification Required</h1>
+              <div style="font-size:12px;color:#CBD5E1;margin-top:4px;">Operation: {safe_operation}</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:24px;">
+              <p style="margin:0 0 14px 0;font-size:14px;color:#334155;">Hello {safe_name},</p>
+              <p style="margin:0 0 18px 0;font-size:14px;line-height:1.55;color:#334155;">
+                Your Fintrace verification code is valid for <strong>{expires_minutes} minutes</strong>.
+                Use this code to authorize deletion of your expense transactions.
+              </p>
+              <div style="margin:18px 0;padding:18px;border:2px dashed #0F766E;border-radius:8px;background-color:#F0FDFA;text-align:center;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#0F766E;margin-bottom:6px;">One-Time Verification Code</div>
+                <div style="font-size:32px;font-weight:800;letter-spacing:8px;color:#0F172A;font-family:monospace;">{safe_otp}</div>
+              </div>
+              <p style="margin:0;font-size:13px;line-height:1.5;color:#991B1B;padding:12px;background:#FEF2F2;border:1px solid #FECACA;border-radius:6px;">
+                If you did not request this action, ignore this email and secure your account immediately.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 24px;background:#F8FAFC;border-top:1px solid #E2E8F0;font-size:11px;color:#64748B;">
+              Fintrace — Follow Every Financial Move. Never share this code with anyone.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
+def send_security_otp_email(
+    *,
+    recipient_email: str,
+    recipient_name: str,
+    otp_code: str,
+    expires_minutes: int = 5,
+    operation_label: str = "Delete All Expense Transactions",
+) -> dict[str, Any]:
+    """Send a 6-digit security verification OTP via configured Resend provider."""
+    api_key, from_email, from_name = _resend_config()
+    html_body = _build_security_otp_email_html(
+        recipient_name=recipient_name,
+        otp_code=otp_code,
+        expires_minutes=expires_minutes,
+        operation_label=operation_label,
+    )
+    payload: dict[str, Any] = {
+        "from": f"{from_name} <{from_email}>",
+        "to": [recipient_email],
+        "subject": "Fintrace Security Verification Code",
+        "html": html_body,
+    }
+    body = _post_resend_email(payload, api_key=api_key)
+    return {"message_id": body.get("id") or ""}
+
+
 def send_report_email(
     *,
     recipient_email: str,
@@ -103,18 +220,9 @@ def send_report_email(
     mime_type: str,
 ) -> dict[str, Any]:
     """Send scheduled or test financial report via Resend HTTP API cleanly."""
-    api_key = (current_app.config.get("RESEND_API_KEY") or "").strip()
-    from_email = (current_app.config.get("REPORT_FROM_EMAIL") or "").strip()
-    from_name = (current_app.config.get("REPORT_FROM_NAME") or "Fintrace").strip()
+    api_key, from_email, from_name = _resend_config()
     frontend_url = (current_app.config.get("FRONTEND_URL") or "http://localhost:5173").strip().rstrip("/")
     max_attach = int(current_app.config.get("MAX_EMAIL_ATTACHMENT_BYTES") or (5 * 1024 * 1024))
-
-    if not api_key or not from_email:
-        raise SupabaseRestError(
-            "EMAIL_NOT_CONFIGURED",
-            "Resend email delivery is not configured (set RESEND_API_KEY and REPORT_FROM_EMAIL in backend .env).",
-            503,
-        )
 
     attach_file = len(file_bytes) <= max_attach
     download_url = f"{frontend_url}/reports?download={report_id}"
@@ -144,25 +252,7 @@ def send_report_email(
             }
         ]
 
-    try:
-        resp = httpx.post(
-            RESEND_ENDPOINT,
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=15.0,
-        )
-    except httpx.RequestError as exc:
-        logger.error("Network error sending Resend email: %s", type(exc).__name__)
-        raise SupabaseRestError("EMAIL_DELIVERY_FAILED", "Unable to reach Resend email service.", 502) from exc
-
-    if resp.status_code not in (200, 201, 202):
-        logger.warning("Resend API returned status=%s", resp.status_code)
-        raise SupabaseRestError("EMAIL_DELIVERY_FAILED", "Email delivery rejected by Resend provider.", 502)
-
-    body = resp.json() if resp.content else {}
+    body = _post_resend_email(payload, api_key=api_key)
     return {
         "message_id": body.get("id") or "",
         "attached": attach_file,

@@ -1,6 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { User, Sliders, Mail, Shield, Trash2, KeyRound, Lock, ArrowRight } from 'lucide-react';
+import {
+  User,
+  Sliders,
+  Mail,
+  Shield,
+  Database,
+  Trash2,
+  KeyRound,
+  Lock,
+  ArrowRight,
+  Download,
+  Upload,
+  FileJson,
+  FileSpreadsheet,
+  FileText,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { useFinance } from '../hooks/useFinance';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
@@ -8,13 +25,20 @@ import {
   CURRENCY_OPTIONS,
   DATE_FORMAT_OPTIONS,
 } from '../utils/constants';
+import { formatCurrency } from '../utils/formatters';
 import { Badge, Button, Card, Input, PageHeader, Select, UserAvatar } from '../components/common';
 import { DeleteAllExpensesModal } from '../components/security/DeleteAllExpensesModal';
+import { securityService } from '../services/securityService';
+import {
+  dataManagementService,
+  parseAndValidateBackupFile,
+} from '../services/dataManagementService';
 
 const TABS = [
   { id: 'profile', label: 'Profile', icon: User },
   { id: 'preferences', label: 'Preferences', icon: Sliders },
   { id: 'reports', label: 'Email Reports', icon: Mail },
+  { id: 'data', label: 'Data Management', icon: Database },
   { id: 'security', label: 'Security', icon: Shield },
 ];
 
@@ -26,6 +50,7 @@ export function SettingsPage() {
     transactions,
     updateUserProfile,
     updatePreferences,
+    bumpDataVersionAndRefresh,
   } = useFinance();
   const { requestPasswordReset } = useAuth();
   const { addToast } = useToast();
@@ -58,6 +83,39 @@ export function SettingsPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
 
+  // Phase 9 Data Management state
+  const [deletionStatus, setDeletionStatus] = useState(null);
+  const [statusLoading, setStatusLoading] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState(null);
+  const [backingUp, setBackingUp] = useState(false);
+
+  const [restoreFileName, setRestoreFileName] = useState('');
+  const [restoreBackupObj, setRestoreBackupObj] = useState(null);
+  const [restoreConflictMode, setRestoreConflictMode] = useState('skip');
+  const [restorePreview, setRestorePreview] = useState(null);
+  const [restoreError, setRestoreError] = useState('');
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreResult, setRestoreResult] = useState(null);
+
+  const loadDeletionStatus = useCallback(async () => {
+    setStatusLoading(true);
+    try {
+      const status = await securityService.getDeletionStatus();
+      setDeletionStatus(status);
+    } catch {
+      // Keep UI usable even if status probe fails transiently
+    } finally {
+      setStatusLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'data' || activeTab === 'security') {
+      loadDeletionStatus();
+    }
+  }, [activeTab, loadDeletionStatus]);
+
   useEffect(() => {
     setProfileForm({
       name: user.name,
@@ -70,7 +128,121 @@ export function SettingsPage() {
     setPrefForm(preferences);
   }, [preferences]);
 
-  const expenseCount = transactions.filter((t) => t.type === 'expense').length;
+  const fallbackExpenseCount = transactions.filter((t) => t.type === 'expense').length;
+  const expenseCount = deletionStatus?.counts?.expenses ?? fallbackExpenseCount;
+  const incomeCount = deletionStatus?.counts?.income ?? transactions.filter((t) => t.type === 'income').length;
+
+  const handleExportPersonalData = async (fmt) => {
+    setExportingFormat(fmt);
+    try {
+      const fileName = await dataManagementService.exportPersonalData(fmt);
+      addToast({
+        type: 'success',
+        title: 'Personal data exported',
+        message: `Downloaded ${fileName}.`,
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Export failed',
+        message: err.message || 'Unable to export personal financial data.',
+      });
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setBackingUp(true);
+    try {
+      const fileName = await dataManagementService.downloadBackup();
+      addToast({
+        type: 'success',
+        title: 'Backup created',
+        message: `Saved encrypted-secret-free JSON backup (${fileName}).`,
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Backup failed',
+        message: err.message || 'Unable to generate JSON backup.',
+      });
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const runBackupPreview = useCallback(
+    async (backupObj, mode) => {
+      if (!backupObj) return;
+      setPreviewLoading(true);
+      setRestoreError('');
+      setRestorePreview(null);
+      setRestoreResult(null);
+      try {
+        const preview = await dataManagementService.previewRestore(backupObj, mode);
+        setRestorePreview(preview);
+      } catch (err) {
+        setRestoreError(err.message || 'Invalid backup file structure.');
+      } finally {
+        setPreviewLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleBackupFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    setRestoreResult(null);
+    setRestorePreview(null);
+    setRestoreError('');
+    setRestoreBackupObj(null);
+    setRestoreFileName(file ? file.name : '');
+    if (!file) return;
+
+    try {
+      const parsed = await parseAndValidateBackupFile(file);
+      setRestoreBackupObj(parsed);
+      await runBackupPreview(parsed, restoreConflictMode);
+    } catch (err) {
+      setRestoreError(err.message || 'Unable to read selected backup file.');
+    }
+  };
+
+  const handleConflictModeChange = async (nextMode) => {
+    setRestoreConflictMode(nextMode);
+    if (restoreBackupObj) {
+      await runBackupPreview(restoreBackupObj, nextMode);
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!restoreBackupObj || !restorePreview?.valid || restoring) return;
+    setRestoring(true);
+    setRestoreError('');
+    try {
+      const outcome = await dataManagementService.executeRestore(restoreBackupObj, {
+        conflictMode: restoreConflictMode,
+        confirm: true,
+      });
+      setRestoreResult(outcome);
+      await Promise.all([bumpDataVersionAndRefresh(), loadDeletionStatus()]);
+      addToast({
+        type: 'success',
+        title: 'Backup restored',
+        message: 'Your Fintrace backup has been imported transactionally.',
+      });
+    } catch (err) {
+      setRestoreError(err.message || 'Backup restoration failed and was safely rolled back.');
+      addToast({
+        type: 'error',
+        title: 'Restore aborted',
+        message: err.message || 'Database transaction rolled back safely.',
+      });
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
@@ -246,7 +418,310 @@ export function SettingsPage() {
         </Card>
       )}
 
-      {/* 4. SECURITY TAB */}
+      {/* 4. DATA MANAGEMENT TAB */}
+      {activeTab === 'data' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxWidth: 820 }}>
+          {/* A. Personal Data Export */}
+          <Card
+            title="Personal Financial Data Export"
+            subtitle="Download your personal transactions, categories, budgets, recurring schedules, and report settings"
+            action={<Badge variant="info">Authenticated Account Only</Badge>}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                Export your Fintrace ledger and settings cleanly. Credentials, passwords, session tokens, and OTP hashes are never included.
+              </p>
+              <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportPersonalData('json')}
+                >
+                  <FileJson size={15} />
+                  {exportingFormat === 'json' ? 'Exporting JSON...' : 'Export JSON'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportPersonalData('csv')}
+                >
+                  <FileText size={15} />
+                  {exportingFormat === 'csv' ? 'Exporting CSV...' : 'Export CSV Ledger'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportPersonalData('excel')}
+                >
+                  <FileSpreadsheet size={15} />
+                  {exportingFormat === 'excel' ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={Boolean(exportingFormat)}
+                  onClick={() => handleExportPersonalData('pdf')}
+                >
+                  <Download size={15} />
+                  {exportingFormat === 'pdf' ? 'Generating PDF...' : 'Export PDF Statement'}
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          {/* B. Structured JSON Backup */}
+          <Card
+            title="Full Financial Backup"
+            subtitle="Create a versioned JSON snapshot before clearing expenses or migrating records"
+            action={<Badge variant="success">Version 1.0 JSON</Badge>}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 'var(--space-4)',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', maxWidth: 520, lineHeight: 1.55 }}>
+                Includes income transactions, expense transactions, categories, budgets, recurring schedules, report schedules,
+                and currency/timezone preferences. Excludes authentication credentials and OTP hashes.
+              </div>
+              <Button variant="primary" disabled={backingUp} onClick={handleDownloadBackup}>
+                <Download size={15} />
+                {backingUp ? 'Preparing Backup...' : 'Download JSON Backup'}
+              </Button>
+            </div>
+          </Card>
+
+          {/* C. Backup Restore */}
+          <Card
+            title="Restore from Backup"
+            subtitle="Validate, preview conflicts, and atomically import a previous Fintrace JSON backup"
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                  gap: 'var(--space-4)',
+                  alignItems: 'end',
+                }}
+              >
+                <div className="ft-field">
+                  <label htmlFor="ft-backup-upload" className="ft-label">
+                    Select Fintrace Backup File (.json, max 5 MB)
+                  </label>
+                  <input
+                    id="ft-backup-upload"
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleBackupFileSelect}
+                    className="ft-input"
+                    style={{ padding: '8px 10px' }}
+                  />
+                  {restoreFileName && (
+                    <span className="ft-helper-text">Selected: {restoreFileName}</span>
+                  )}
+                </div>
+
+                <Select
+                  label="Duplicate Record Handling"
+                  value={restoreConflictMode}
+                  onChange={(e) => handleConflictModeChange(e.target.value)}
+                  options={[
+                    { value: 'skip', label: 'Skip Existing Duplicates Safely (Recommended)' },
+                    { value: 'error', label: 'Abort Restore If Any Duplicate Exists' },
+                  ]}
+                  helperText="Existing records are never silently overwritten."
+                />
+              </div>
+
+              {previewLoading && (
+                <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                  Validating backup schema, monetary amounts, and category references...
+                </div>
+              )}
+
+              {restoreError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: 'var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-error-bg)',
+                    border: '1px solid var(--color-error-border)',
+                    color: 'var(--color-error)',
+                    fontSize: 'var(--text-sm)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <AlertCircle size={16} />
+                  <span>{restoreError}</span>
+                </div>
+              )}
+
+              {restorePreview?.valid && (
+                <div
+                  style={{
+                    padding: 'var(--space-4)',
+                    borderRadius: 'var(--radius-md)',
+                    border: '1px solid var(--border-subtle)',
+                    backgroundColor: 'var(--bg-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 'var(--space-3)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    <strong>Restore Preview Summary</strong>
+                    <Badge variant="info">
+                      Backup v{restorePreview.backup_version} ({restorePreview.schema_version})
+                    </Badge>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+                      gap: 'var(--space-3)',
+                    }}
+                  >
+                    {[
+                      { key: 'categories', label: 'Categories' },
+                      { key: 'budgets', label: 'Budgets' },
+                      { key: 'recurring_transactions', label: 'Recurring' },
+                      { key: 'transactions', label: 'Transactions' },
+                      { key: 'report_preferences', label: 'Report Schedules' },
+                    ].map(({ key, label }) => {
+                      const row = restorePreview.summary?.[key] || { total: 0, to_import: 0, duplicates_skipped: 0 };
+                      return (
+                        <div
+                          key={key}
+                          style={{
+                            padding: 'var(--space-3)',
+                            borderRadius: 'var(--radius-sm)',
+                            backgroundColor: 'var(--bg-surface)',
+                            border: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{label}</div>
+                          <div style={{ fontWeight: 700, fontSize: 'var(--text-md)', marginTop: 2 }}>
+                            +{row.to_import} to import
+                          </div>
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                            {row.duplicates_skipped} duplicate(s) skipped
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {restorePreview.sample_transactions?.length > 0 && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                      <strong>Sample Transactions in Backup:</strong>
+                      <ul style={{ margin: '4px 0 0 18px', padding: 0 }}>
+                        {restorePreview.sample_transactions.map((txn, idx) => (
+                          <li key={idx}>
+                            {txn.transaction_date} — {txn.title} ({txn.transaction_type}) —{' '}
+                            {formatCurrency(txn.amount, preferences.currency)}{' '}
+                            {txn.duplicate ? '[Duplicate]' : '[New]'}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {restorePreview.warnings?.length > 0 && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-warning)' }}>
+                      {restorePreview.warnings.map((w, idx) => (
+                        <div key={idx}>{w}</div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)' }}>
+                    <Button
+                      variant="primary"
+                      disabled={restoring || (restoreConflictMode === 'error' && restorePreview.total_duplicates > 0)}
+                      onClick={handleConfirmRestore}
+                    >
+                      <Upload size={15} />
+                      {restoring ? 'Importing Transactionally...' : `Confirm & Restore (${restorePreview.total_to_import} new)`}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {restoreResult?.restored && (
+                <div
+                  style={{
+                    padding: 'var(--space-3)',
+                    borderRadius: 'var(--radius-md)',
+                    backgroundColor: 'var(--color-success-bg)',
+                    border: '1px solid var(--color-success-border)',
+                    color: 'var(--color-success)',
+                    fontSize: 'var(--text-sm)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                  }}
+                >
+                  <CheckCircle2 size={16} />
+                  <span>Backup import committed atomically. All workspace screens have been refreshed.</span>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* D. Delete All Expenses (OTP Protected) */}
+          <Card
+            title="Delete All Expenses"
+            subtitle="OTP-verified atomic removal of all expense transactions"
+            action={<Badge variant="error">OTP Required</Badge>}
+            style={{ borderColor: 'var(--color-error-border)' }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-4)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ maxWidth: 540 }}>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    Permanently deletes all{' '}
+                    <strong>{statusLoading ? '...' : expenseCount}</strong> expense transactions (including previously
+                    generated recurring expense entries). Your <strong>{incomeCount}</strong> income transactions,
+                    categories, budgets, recurring schedules, and email report settings remain untouched.
+                  </p>
+                  {deletionStatus?.last_deletion?.consumed_at && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
+                      Last expense reset: {String(deletionStatus.last_deletion.consumed_at).slice(0, 10)} (
+                      {deletionStatus.last_deletion.deleted_expense_count ?? 0} expenses removed)
+                    </div>
+                  )}
+                </div>
+                <Button variant="danger" onClick={() => setDeleteModalOpen(true)}>
+                  <Trash2 size={15} />
+                  Delete All Expenses
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* 5. SECURITY TAB */}
       {activeTab === 'security' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)', maxWidth: 680 }}>
           <Card
@@ -314,7 +789,7 @@ export function SettingsPage() {
 
           <Card
             title="Danger Zone"
-            subtitle="Irreversible ledger operations protected by multi-step OTP verification"
+            subtitle="Irreversible ledger operations protected by 6-digit Resend OTP verification"
             style={{ borderColor: 'var(--color-error-border)' }}
           >
             <div
@@ -329,13 +804,18 @@ export function SettingsPage() {
               <div>
                 <div style={{ fontWeight: 600, color: 'var(--color-error)' }}>Delete All Expenses</div>
                 <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  Removes all {expenseCount} expense transactions while preserving income, categories, and settings.
+                  Removes all {expenseCount} expense transactions while preserving {incomeCount} income records, categories, budgets, and recurring schedules.
                 </p>
               </div>
-              <Button variant="danger" onClick={() => setDeleteModalOpen(true)}>
-                <Trash2 size={15} />
-                Delete All Expenses
-              </Button>
+              <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                <Button variant="secondary" size="sm" onClick={() => switchTab('data')}>
+                  Open Data Management
+                </Button>
+                <Button variant="danger" onClick={() => setDeleteModalOpen(true)}>
+                  <Trash2 size={15} />
+                  Delete All Expenses
+                </Button>
+              </div>
             </div>
           </Card>
         </div>
@@ -346,6 +826,15 @@ export function SettingsPage() {
         onClose={() => setDeleteModalOpen(false)}
         userEmail={user.email}
         expenseCount={expenseCount}
+        incomeCount={incomeCount}
+        onSuccess={async (res) => {
+          await Promise.all([bumpDataVersionAndRefresh(), loadDeletionStatus()]);
+          addToast({
+            type: 'success',
+            title: 'Expenses deleted',
+            message: res?.message || 'All expense transactions have been successfully deleted.',
+          });
+        }}
       />
     </div>
   );
