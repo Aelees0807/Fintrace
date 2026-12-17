@@ -15,6 +15,7 @@ import { CategoriesPage } from '../pages/CategoriesPage';
 import { BudgetsPage } from '../pages/BudgetsPage';
 import { RecurringTransactionsPage } from '../pages/RecurringTransactionsPage';
 import { AnalyticsPage } from '../pages/AnalyticsPage';
+import { InsightsPage } from '../pages/InsightsPage';
 import { ReportsPage } from '../pages/ReportsPage';
 import { NotificationsPage } from '../pages/NotificationsPage';
 import { SettingsPage } from '../pages/SettingsPage';
@@ -45,6 +46,7 @@ export function AppRouter() {
             <Route path="/budgets" element={<BudgetsPage />} />
             <Route path="/recurring" element={<RecurringTransactionsPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
+            <Route path="/insights" element={<InsightsPage />} />
             <Route path="/reports" element={<ReportsPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/settings" element={<SettingsPage />} />

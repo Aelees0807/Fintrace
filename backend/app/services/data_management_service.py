@@ -1044,7 +1044,10 @@ def execute_backup_restore(
         },
     )
     logger.info("Backup restored user=%s result=%s", user_ctx["id"], result)
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
+
+    invalidate_user_insights_cache(user_ctx["id"])
 
     inserted_counts = (result or {}).get("inserted") or {}
     txn_added = inserted_counts.get("transactions", 0)

@@ -240,9 +240,11 @@ def create_transaction(user_ctx: dict[str, Any], schema: TransactionCreateSchema
 
     created = rest_post("transactions", user_ctx["access_token"], json_body=insert_payload)
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
+    invalidate_user_insights_cache(user_ctx["id"])
     created_item = get_transaction_by_id(user_ctx, created[0]["id"])
     kind_label = "Income" if schema.transaction_type == "income" else "Expense"
     dispatch_notification_safe(
@@ -312,9 +314,11 @@ def update_transaction(
         raise SupabaseRestError("NOT_FOUND", "Transaction not found.", 404)
 
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
+    invalidate_user_insights_cache(user_ctx["id"])
     updated_item = get_transaction_by_id(user_ctx, transaction_id)
     dispatch_notification_safe(
         user_ctx,
@@ -340,9 +344,11 @@ def delete_transaction(user_ctx: dict[str, Any], transaction_id: str) -> dict[st
     if not deleted:
         raise SupabaseRestError("NOT_FOUND", "Transaction not found.", 404)
     from app.services.budget_service import sync_budget_alerts_safe
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
 
     sync_budget_alerts_safe(user_ctx)
+    invalidate_user_insights_cache(user_ctx["id"])
     dispatch_notification_safe(
         user_ctx,
         category="transactions",

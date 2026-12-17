@@ -128,43 +128,6 @@ export function buildDashboardData(transactions, categories, options = {}) {
     .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
     .slice(0, 6);
 
-  // 6. Deterministic Demo Financial Observations (not AI advice)
-  const insights = [];
-  if (expenseBreakdown.length > 0) {
-    const top = expenseBreakdown[0];
-    insights.push({
-      id: 'top-category',
-      tone: 'neutral',
-      title: 'Highest Spending Category',
-      description: `${top.name} accounts for ${top.percentage}% (${formatCurrency(top.amount, currency)}) of expenses in ${formatMonthLabel(activeMonth)}.`,
-    });
-  }
-
-  if (prevExpenses > 0) {
-    const diff = kpis.expensesChangePct;
-    insights.push({
-      id: 'mom-spend',
-      tone: diff <= 0 ? 'positive' : 'warning',
-      title: 'Month-over-Month Spending',
-      description:
-        diff <= 0
-          ? `Expenses are ${Math.abs(diff)}% lower than ${formatMonthLabel(prevMonth)} (${formatCurrency(prevExpenses, currency)}).`
-          : `Expenses increased by ${diff}% compared to ${formatMonthLabel(prevMonth)} (${formatCurrency(prevExpenses, currency)}).`,
-    });
-  }
-
-  if (curIncome > 0) {
-    insights.push({
-      id: 'savings-ratio',
-      tone: curSavings >= 0 ? 'positive' : 'negative',
-      title: 'Income vs. Expense Trend',
-      description:
-        curSavings >= 0
-          ? `You retained ${savingsRate}% of your income (${formatCurrency(curSavings, currency)}) in ${formatMonthLabel(activeMonth)}.`
-          : `Expenses exceeded income by ${formatCurrency(Math.abs(curSavings), currency)} in ${formatMonthLabel(activeMonth)}.`,
-    });
-  }
-
   return {
     activeMonth,
     prevMonth,
@@ -172,7 +135,6 @@ export function buildDashboardData(transactions, categories, options = {}) {
     monthlySeries,
     expenseBreakdown,
     recentTransactions,
-    insights,
     availableMonths: sortedMonths.map((m) => m.month).reverse(),
   };
 }

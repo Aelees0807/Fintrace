@@ -403,6 +403,9 @@ def sync_budget_alerts_for_user(user_ctx: dict[str, Any]) -> dict[str, Any]:
 
 def sync_budget_alerts_safe(user_ctx: dict[str, Any]) -> None:
     """Best-effort alert sync triggered after transaction create/update/delete."""
+    from app.services.insights.context_loader import invalidate_user_insights_cache
+
+    invalidate_user_insights_cache(user_ctx["id"])
     try:
         sync_budget_alerts_for_user(user_ctx)
     except Exception as exc:
@@ -572,6 +575,9 @@ def delete_budget(user_ctx: dict[str, Any], budget_id: str) -> dict[str, Any]:
     )
     if not deleted:
         raise SupabaseRestError("NOT_FOUND", "Budget not found.", 404)
+    from app.services.insights.context_loader import invalidate_user_insights_cache
+
+    invalidate_user_insights_cache(user_ctx["id"])
     return {"deleted_id": valid_id}
 
 

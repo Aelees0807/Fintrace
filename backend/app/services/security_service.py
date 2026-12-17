@@ -376,7 +376,10 @@ def execute_delete_all_expenses(
             outcome.get("deleted_expenses_count"),
             outcome.get("preserved_income_count"),
         )
+        from app.services.insights.context_loader import invalidate_user_insights_cache
         from app.services.notification_service import dispatch_notification_safe
+
+        invalidate_user_insights_cache(user_ctx["id"])
 
         deleted_cnt = int(outcome.get("deleted_expenses_count") or 0)
         dispatch_notification_safe(

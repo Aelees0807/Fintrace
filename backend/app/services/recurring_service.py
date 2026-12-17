@@ -688,7 +688,13 @@ def confirm_recurring_occurrence(
 
     sync_budget_alerts_safe(user_ctx)
     updated_schedule = get_recurring_transaction_by_id(user_ctx, schedule["id"])
+    from app.services.insights.context_loader import invalidate_user_insights_cache
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
+
+    invalidate_user_insights_cache(user_ctx["id"])
+
+    invalidate_user_insights_cache(user_ctx["id"])
 
     dispatch_notification_safe(
         user_ctx,
@@ -787,7 +793,10 @@ def skip_recurring_occurrence(
         },
     )
 
+    from app.services.insights.context_loader import invalidate_user_insights_cache
     from app.services.notification_service import dispatch_notification_safe
+
+    invalidate_user_insights_cache(user_ctx["id"])
 
     dispatch_notification_safe(
         user_ctx,
